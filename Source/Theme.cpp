@@ -323,6 +323,12 @@ void MadCatLookAndFeel::drawIcon (juce::Graphics& g, const juce::String& name, j
         p.startNewSubPath (P (3, 6)); p.lineTo (P (9, 6)); p.lineTo (P (11, 8)); p.lineTo (P (21, 8));
         p.lineTo (P (21, 19)); p.lineTo (P (3, 19)); p.closeSubPath();
     }
+    else if (name == "anchor")
+    {
+        circle (12, 5, 2.5f);
+        line (12, 7.5f, 12, 21); line (8, 11, 16, 11);
+        p.addCentredArc (P (12, 13).x, P (12, 13).y, 8 * k, 8 * k, 0, juce::MathConstants<float>::halfPi, juce::MathConstants<float>::pi * 1.5f, true);
+    }
     else if (name == "undo")
     {
         p.addCentredArc (P (13, 13).x, P (13, 13).y, 7 * k, 7 * k, 0, -2.2f, 2.4f, true);

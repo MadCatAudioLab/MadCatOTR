@@ -166,7 +166,7 @@ private:
     PresetList presets;
     // editor
     EqGraph graph;
-    juce::TextButton csvBtn;
+    juce::TextButton csvBtn, anchorBtn, resetBtn;
     juce::Slider preSlider;
     NumberField preNum;
     juce::TextButton preAuto { "Auto" };

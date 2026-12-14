@@ -269,6 +269,28 @@ MainComponent::MainComponent()
     csvBtn.onClick = [this] { if (frDisp.empty()) exportCurveCsv(); else exportResultCsv(); };
     addAndMakeVisible (csvBtn);
 
+    // âncora do preset (volta ao original do preset selecionado) e reset (flat, preamp 0), como no MadCatEQ
+    roundIcon (anchorBtn, "anchor", u8 ("Âncora do preset: volta ao preset selecionado como ele é (desfaz as alterações)."));
+    anchorBtn.onClick = [this]
+    {
+        if (! findPreset (state.selectedId)) return;
+        selectPreset (state.selectedId);
+        toast (u8 ("Âncora do preset: voltou ao original."));
+    };
+    addChildComponent (anchorBtn);
+    roundIcon (resetBtn, "undo", u8 ("Reset: bandas zeradas (flat) e preamp 0 dB. A âncora volta ao original."));
+    resetBtn.onClick = [this]
+    {
+        auto flat = store::builtIns().front().preset;
+        state.work.bands = flat.bands;
+        state.work.graphic.clear();
+        state.work.preamp = 0;
+        graph.setSelected (0);
+        workChanged (true);
+        toast (u8 ("Flat e preamp 0. A âncora volta ao original."));
+    };
+    addAndMakeVisible (resetBtn);
+
     // preamp
     preSlider.setSliderStyle (juce::Slider::LinearVertical);
     preSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -618,6 +640,8 @@ void MainComponent::refreshTitle()
     else if (isModified()) t << u8 (" (alterado, não salvo)");
     if (! state.work.graphic.empty()) t << u8 ("  ·  Wavelet");
     graph.setTitle (t);
+
+    anchorBtn.setVisible (isModified() && findPreset (state.selectedId).has_value());
 
     static int lastMod = -1;
     const int m = isModified() ? 1 : 0;
@@ -1823,6 +1847,8 @@ void MainComponent::resized()
     top.removeFromRight (8);
     graph.setBounds (top);
     csvBtn.setBounds (top.getRight() - 36, top.getY() + 6, 30, 30);
+    resetBtn.setBounds (csvBtn.getBounds().translated (-34, 0));
+    anchorBtn.setBounds (resetBtn.getBounds().translated (-34, 0));
 
     preAuto.setBounds (pre.removeFromBottom (28));
     pre.removeFromBottom (6);
