@@ -312,8 +312,16 @@ void AutoEqPanel::paint (juce::Graphics& g)
 void AutoEqPanel::resized()
 {
     auto r = getLocalBounds();
-    leftArea = r.removeFromLeft ((r.getWidth() - 10) / 2);
-    r.removeFromLeft (10);
+    if (r.getWidth() < 600)   // celular: um bloco embaixo do outro
+    {
+        leftArea = r.removeFromTop (228);
+        r.removeFromTop (8);
+    }
+    else
+    {
+        leftArea = r.removeFromLeft ((r.getWidth() - 10) / 2);
+        r.removeFromLeft (10);
+    }
     rightArea = r;
 
     const int rowH = 28, gap = 6, capH = 14;
@@ -509,6 +517,26 @@ void EasyEqPanel::resized()
 {
     auto a = getLocalBounds().reduced (12, 8);
     a.removeFromTop (26);
+    if (a.getWidth() < 520)   // celular: duas linhas de dois campos
+    {
+        const int w2 = (a.getWidth() - 10) / 2;
+        auto row = a.removeFromTop (14);
+        caps[0]->setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10); caps[1]->setBounds (row);
+        row = a.removeFromTop (30);
+        areaBox.setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10); optBox.setBounds (row);
+        a.removeFromTop (8);
+        row = a.removeFromTop (14);
+        caps[2]->setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10); caps[3]->setBounds (row);
+        row = a.removeFromTop (30);
+        rig.setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10);
+        addSw.setBounds (row.removeFromLeft (50)); row.removeFromLeft (4);
+        freeInfo.setBounds (row);
+        a.removeFromTop (8);
+        info.setBounds (a.removeFromTop (36));
+        a.removeFromTop (8);
+        run.setBounds (a.removeFromTop (34));
+        return;
+    }
     auto row = a.removeFromTop (14);
     const int w = (row.getWidth() - 30) / 4;
     for (int i = 0; i < 4; ++i) { caps[i]->setBounds (row.removeFromLeft (w)); row.removeFromLeft (10); }

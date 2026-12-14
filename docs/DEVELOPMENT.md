@@ -55,6 +55,24 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | Something new in the text sent to APO | `MainComponent::applyToApo` builds the order: Preamp (EQ preamp minus the room headroom), IRs, filters, room. |
 | Rooms (add or redo) | `tools/prepare_rooms.py` (needs `numpy` and `h5py` and a clone of RealRoomBRIRs), the list in `Source/RoomSim.cpp` (`list()`) and the files in `CMakeLists.txt` (`juce_add_binary_data`). |
 
+## Android (same code, other audio bridge)
+
+The Android app is the same JUCE app: same `Source/` files, same screen (below 760 px wide it switches to a
+one-column phone layout, `MainComponent::layoutCompact`). Only the audio bridge changes:
+
+```
+ UI (JUCE) ──> Preset ──> AndroidEq (samples the curve in 96 bands) ──JNI──> android/java/MadCatEq ──> EqService
+                                                                         DynamicsProcessing on each player session
+                                                                         (and on session 0 in "global mode")
+```
+
+- `Source/AndroidEq.*`: curve → bands + JNI calls. `android/java/…`: foreground service, boot receiver.
+- `Source/FilePick.*`: Android file pickers return `content://` addresses; this turns them into files so the rest of the code is the same.
+- IR and Room tabs are hidden on Android (`kMobile` in `MainComponent.cpp`): Android does not let an app run convolution on other apps' audio.
+- **Build:** JUCE's CMake does not do Android, so CI runs `tools/make_jucer.py` (builds `android/MadCatOTR.jucer` from `CMakeLists.txt`: version, sources, resources), `Projucer --resave` and Gradle. Nothing to keep in sync by hand.
+- **See the phone layout on the PC:** `cmake -B build-mobile -DMADCAT_PREVIEW_MOBILE=ON` (Linux or Windows).
+- **Signing:** the APK is signed with the project key from the GitHub secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASS` (alias `madcatotr`). Keep that key: without it Android won't update the app in place. Without the secrets, CI makes an `-android-teste.apk` that does not go into the Release.
+
 ## Build
 
 **Windows** (the app's target): Visual Studio 2022 with *Desktop development with C++* and CMake 3.22+.
@@ -91,7 +109,7 @@ The first two run on GitHub on every push.
 
 1. Change `project(MadCatOTR VERSION x.y.z)` in `CMakeLists.txt`.
 2. Commit and push to `main`.
-3. If there is no Release `v<version>` yet, GitHub Actions builds, produces `MadCatOTR-x.y.z-setup.exe` and `MadCatOTR-x.y.z-portatil.zip` publishes the Release and creates the tag (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
+3. If there is no Release `v<version>` yet, GitHub Actions builds both apps, produces `MadCatOTR-x.y.z-setup.exe`, `MadCatOTR-x.y.z-portatil.zip` and `MadCatOTR-x.y.z-android.apk`, publishes the Release and creates the tag (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
 
 Without a tag, every push also produces the files: they are in the run, *Actions* tab, under *Artifacts*.
 

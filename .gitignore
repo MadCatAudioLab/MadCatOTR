@@ -7,3 +7,5 @@ out/
 *.user
 *.aps
 CMakeUserPresets.json
+android/Builds/
+android/MadCatOTR.jucer

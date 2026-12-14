@@ -5,6 +5,10 @@
 #include "I18n.h"
 #include "PresetStore.h"
 
+#ifndef MADCAT_PREVIEW_MOBILE
+ #define MADCAT_PREVIEW_MOBILE 0
+#endif
+
 class MadCatOTRApplication : public juce::JUCEApplication
 {
 public:
@@ -63,11 +67,15 @@ public:
             setUsingNativeTitleBar (true);
             store::applyLanguage (store::savedLanguage());
             setContentOwned (makeContent(), true);
-            setResizable (true, true);
-            setResizeLimits (900, 700, 8000, 6000);
             if (auto* mc = dynamic_cast<MainComponent*> (getContentComponent()))
                 setBackgroundColour (mc->getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId));
-            centreWithSize (getWidth(), getHeight());
+           #if JUCE_ANDROID || JUCE_IOS
+            setFullScreen (true);   // celular: a tela toda (o layout se adapta à largura)
+           #else
+            setResizable (true, true);
+            setResizeLimits (MADCAT_PREVIEW_MOBILE ? 360 : 900, MADCAT_PREVIEW_MOBILE ? 600 : 700, 8000, 6000);
+            centreWithSize (MADCAT_PREVIEW_MOBILE ? 400 : getWidth(), MADCAT_PREVIEW_MOBILE ? 840 : getHeight());
+           #endif
             setVisible (true);
         }
 

@@ -4,9 +4,9 @@
 
 🌐 [English](README.md) | **Português**
 
-**OTR = On the Roof.** Equalizador nativo para Windows que usa o [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) para processar o áudio do sistema inteiro, com o Auto EQ, os targets e o visual do [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
+**OTR = On the Roof.** Equalizador nativo para **Windows** (áudio do sistema inteiro pelo [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)) e **Android** (todos os apps, pelo equalizador do próprio Android), com o Auto EQ, os targets e o visual do [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Versão inicial de testes (0.2.3).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
+> ⚠️ **Versão inicial de testes (0.3.0).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
 
 ## Instalar
 
@@ -18,6 +18,15 @@
 O instalador também libera a pasta do APO, então o app nunca pede administrador. Se o Equalizer APO já estava instalado, os passos 2 e 3 não acontecem. Prefere não instalar? O `.zip` portátil da mesma página funciona quando o Equalizer APO já está instalado.
 
 Para desinstalar, use *Adicionar ou remover programas* do Windows: o app sai do `config.txt` do APO e as linhas que ele desativou voltam a valer. O Equalizer APO continua instalado (ele tem o desinstalador dele).
+
+
+## Instalar no Android
+
+1. No celular (Android 10 ou mais novo), baixe **`MadCatOTR-…-android.apk`** na página de [Releases](../../releases) e abra. Se pedir, permita que o navegador instale apps.
+2. Abra o MadCatOTR. O EQ já está ligado: ele entra em cada player que se anuncia ao Android (Spotify, YouTube Music, Poweramp, Deezer…) e continua funcionando com o app fechado (notificação "EQ ligado"). Se algum app não pegar o EQ, toque no botão **EQ global** e ligue o **modo global**.
+3. Use um equalizador por vez: desligue o Wavelet e outros EQs para não somarem.
+
+No Android as abas IR e Sala ainda não existem: o Android só deixa um app aplicar o próprio equalizador nos outros apps, não convolução. O resto (presets, FR, targets, Auto EQ, EasyEQ, importar/exportar) é igual ao Windows.
 
 ## O que tem
 
@@ -36,8 +45,9 @@ Para desinstalar, use *Adicionar ou remover programas* do Windows: o app sai do 
 Tudo para alterar, compilar e lançar versões está em **[docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md)**. O resumo:
 
 - **Compilar no Windows:** Visual Studio 2022 (com *Desenvolvimento para desktop com C++*) + CMake, depois rode `build.bat`.
-- **Cada push** no GitHub compila o app no Windows, roda os testes e gera o instalador e o `.zip` (aba *Actions*).
-- **Lançar versão:** mude a versão no `CMakeLists.txt` e envie para a `main`. A Release sai sozinha com os arquivos.
+- **Um código só para os dois:** Windows e Android usam o mesmo código C++/JUCE (EQ, Auto EQ, tela); só muda a ponte de áudio (`ApoBridge` no Windows, `AndroidEq` + `android/java` no Android).
+- **Cada push** no GitHub compila os dois apps, roda os testes e gera o instalador, o `.zip` e o APK (aba *Actions*).
+- **Lançar versão:** mude a versão no `CMakeLists.txt` e envie para a `main`. Sai uma Release só, com os arquivos do Windows e do Android.
 
 ## Créditos e licenças
 
