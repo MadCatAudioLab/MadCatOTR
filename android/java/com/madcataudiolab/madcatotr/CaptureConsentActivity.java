@@ -31,7 +31,28 @@ public class CaptureConsentActivity extends Activity
         else { fail ("RECORD_AUDIO"); MadCatEq.askingSince = 0; backToApp(); finish(); }
     }
 
+    // Antes da tela do sistema, explica por que ela aparece: o Android só oferece a captura do áudio
+    // dentro do pedido de "compartilhar a tela", e o app não pode tirar as opções dessa tela.
     private void askProjection()
+    {
+        final boolean pt = java.util.Locale.getDefault().getLanguage().equals ("pt");
+        new android.app.AlertDialog.Builder (this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle (pt ? "Sala: autorização de áudio" : "Room: audio permission")
+            .setMessage (pt ? "O Android vai perguntar se você quer \"compartilhar a tela\". É a única forma que ele oferece "
+                              + "para um app pegar o som dos outros apps.\n\nO MadCatOTR usa só o áudio: nenhuma imagem da tela "
+                              + "é gravada nem enviada para lugar nenhum.\n\nEscolha um app ou a tela inteira e toque em Avançar. "
+                              + "Depois disso o MadCatOTR volta sozinho."
+                            : "Android will ask whether you want to \"share your screen\". It is the only way it offers "
+                              + "for an app to get the sound of other apps.\n\nMadCatOTR only uses the audio: no screen image "
+                              + "is recorded or sent anywhere.\n\nChoose an app or the entire screen and tap Next. "
+                              + "MadCatOTR then comes back by itself.")
+            .setPositiveButton (pt ? "Continuar" : "Continue", (d, w) -> showSystemPrompt())
+            .setNegativeButton (pt ? "Cancelar" : "Cancel", (d, w) -> { fail ("consent"); MadCatEq.askingSince = 0; backToApp(); finish(); })
+            .setOnCancelListener (d -> { fail ("consent"); MadCatEq.askingSince = 0; backToApp(); finish(); })
+            .show();
+    }
+
+    private void showSystemPrompt()
     {
         final MediaProjectionManager m = (MediaProjectionManager) getSystemService (Context.MEDIA_PROJECTION_SERVICE);
         // O usuário pode escolher "um app" ou "tela inteira": a captura de áudio funciona nos dois casos.
