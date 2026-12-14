@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** A native equalizer for **Windows** (system-wide audio through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)) and **Android** (all apps, through Android's own equalizer), with the Auto EQ, the targets and the look of [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Initial test version (0.5.0).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
+> ⚠️ **Initial test version (0.5.1).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
 
 ## Install
 
@@ -25,7 +25,7 @@ To uninstall, use Windows *Add or remove programs*: the app removes itself from 
 2. Open MadCatOTR. The EQ is on: it goes into every player that announces itself to Android (Spotify, YouTube Music, Poweramp, Deezer…) and keeps working with the app closed (notification "EQ on"). If an app doesn't get the EQ, tap the **Global EQ** button and turn on **global mode**.
 3. Use one equalizer at a time: turn off Wavelet and other EQs so they don't add up.
 
-**Rooms on Android:** not available for now. On Android the app is the global EQ only; rooms and IRs are Windows only.
+**Rooms on Android:** not available. On Android the app is the global EQ only; rooms and IRs are Windows only.
 
 The IR tab is Windows only. Everything else (presets, FR, targets, Auto EQ, EasyEQ, import/export) is the same as on Windows.
 

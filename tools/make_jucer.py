@@ -14,9 +14,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "android")
 
 MODULES = ["juce_core", "juce_events", "juce_data_structures", "juce_graphics", "juce_gui_basics",
-           "juce_audio_basics", "juce_audio_formats", "juce_dsp", "juce_gui_extra", "juce_opengl"]
+           "juce_audio_basics", "juce_audio_formats", "juce_dsp"]
 
-# Serviço do EQ global e da sala (captura), religar depois de reiniciar e permissões (ver android/java).
+# Serviço do EQ global, religar depois de reiniciar e permissões (ver android/java).
 MANIFEST = """<manifest>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -24,11 +24,6 @@ MANIFEST = """<manifest>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <application>
-    <!-- O Projucer completa o PRIMEIRO <activity> e o PRIMEIRO <receiver> como os do JUCE (tela principal e
-         receptor interno). Por isso os do JUCE vêm declarados aqui antes dos nossos; sem isso a nossa tela de
-         autorização virava a tela inicial do app (0.4.0 a 0.4.4). -->
-    <activity android:name="com.rmsl.juce.JuceActivity"/>
-    <receiver android:name="com.rmsl.juce.Receiver" android:exported="false"/>
     <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Applies the user's headphone equalizer to the audio of other apps (DynamicsProcessing)."/>
     </service>
