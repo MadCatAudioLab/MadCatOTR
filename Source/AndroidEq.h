@@ -30,5 +30,6 @@ namespace androideq
     Status status();
     void setGlobalMode (bool global);
     // Sala nos outros apps (captura). Ligar abre as autorizações do Android se precisar.
-    void setRoom (bool on);
+    // ask = pode abrir a autorização de captura (só quando o usuário escolhe a sala, nunca ao abrir o app).
+    void setRoom (bool on, bool ask);
 }

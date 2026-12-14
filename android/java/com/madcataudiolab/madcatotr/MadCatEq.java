@@ -39,14 +39,21 @@ public final class MadCatEq
     }
 
     // Liga ou desliga a sala nos outros apps. Ligar pede as autorizações (tela do sistema) se a captura não está ativa.
-    public static void setRoom (boolean on)
+    // ask = false ao abrir o app: só guarda a escolha, sem abrir a autorização.
+    // asking evita abrir a autorização de novo enquanto ela ainda está na tela.
+    static volatile long askingSince = 0;
+
+    public static void setRoom (boolean on, boolean ask)
     {
         final Context c = app();
         if (c == null) return;
         prefs (c).edit().putBoolean ("room", on).apply();
         final EqService s = EqService.instance;
-        if (on && (s == null || ! s.roomActive()) && prefs (c).getBoolean ("on", false))
+        final long now = android.os.SystemClock.elapsedRealtime();
+        if (ask && on && (s == null || ! s.roomActive()) && prefs (c).getBoolean ("on", false)
+             && (askingSince == 0 || now - askingSince > 60000))
         {
+            askingSince = now;
             final Intent i = new Intent (c, CaptureConsentActivity.class).addFlags (Intent.FLAG_ACTIVITY_NEW_TASK);
             c.startActivity (i);
         }
