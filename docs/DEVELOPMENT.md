@@ -111,6 +111,8 @@ The first two run on GitHub on every push.
 2. Commit and push to `main`.
 3. If there is no Release `v<version>` yet, GitHub Actions builds both apps, produces `MadCatOTR-x.y.z-setup.exe`, `MadCatOTR-x.y.z-portatil.zip` and `MadCatOTR-x.y.z-android.apk`, publishes the Release and creates the tag (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
 
+After publishing, the previous Releases (and their tags) are deleted, so only the current version is listed.
+
 Without a tag, every push also produces the files: they are in the run, *Actions* tab, under *Artifacts*.
 
 ## Cautions

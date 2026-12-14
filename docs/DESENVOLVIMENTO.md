@@ -111,6 +111,8 @@ Os dois primeiros rodam no GitHub a cada push.
 2. Faça o commit e envie para a `main`.
 3. Se ainda não existe a Release `v<versão>`, o GitHub Actions compila os dois apps, gera `MadCatOTR-x.y.z-setup.exe`, `MadCatOTR-x.y.z-portatil.zip` e `MadCatOTR-x.y.z-android.apk` e publica a Release, criando a tag (marcada como pré-lançamento enquanto for fase de testes; tire a marcação no `build.yml` quando sair da fase de testes).
 
+Depois de publicar, as Releases anteriores (e as tags delas) são apagadas: fica só a versão atual.
+
 Sem tag, cada push também gera os arquivos: eles ficam na execução, aba *Actions*, em *Artifacts*.
 
 ## Cuidados
