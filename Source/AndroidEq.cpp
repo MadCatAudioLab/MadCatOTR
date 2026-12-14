@@ -1,4 +1,5 @@
 #include "AndroidEq.h"
+#include "RoomEngine.h"
 
 #include <cmath>
 
@@ -100,8 +101,37 @@ Status status()
     s.running = parts[0] == "1";
     s.sessions = parts[1].getIntValue();
     s.global = parts[2] == "1";
-    s.error = str.fromFirstOccurrenceOf (";", false, false).fromFirstOccurrenceOf (";", false, false).fromFirstOccurrenceOf (";", false, false);
+    s.room = parts[3] == "1";
+    auto rest = str;
+    for (int i = 0; i < 4; ++i) rest = rest.fromFirstOccurrenceOf (";", false, false);
+    s.error = rest;
     return s;
+}
+
+juce::String takeCrashReport()
+{
+    auto* env = juce::getEnv();
+    auto cls = eqClass (env);
+    if (cls == nullptr) return {};
+    static jmethodID m = env->GetStaticMethodID (cls, "takeCrashReport", "()Ljava/lang/String;");
+    auto js = (jstring) env->CallStaticObjectMethod (cls, m);
+    clear (env);
+    if (js == nullptr) return {};
+    const char* utf = env->GetStringUTFChars (js, nullptr);
+    auto str = juce::String::fromUTF8 (utf);
+    env->ReleaseStringUTFChars (js, utf);
+    env->DeleteLocalRef (js);
+    return str;
+}
+
+void setRoom (bool on, bool ask)
+{
+    auto* env = juce::getEnv();
+    auto cls = eqClass (env);
+    if (cls == nullptr) return;
+    static jmethodID m = env->GetStaticMethodID (cls, "setRoom", "(ZZ)V");
+    env->CallStaticVoidMethod (cls, m, (jboolean) on, (jboolean) ask);
+    clear (env);
 }
 
 void setGlobalMode (bool global)
@@ -113,8 +143,24 @@ void setGlobalMode (bool global)
     env->CallStaticVoidMethod (cls, m, (jboolean) global);
     clear (env);
 }
+} // namespace androideq
+
+// Chamado pela thread de captura (android/java/RoomCapture): processa o bloco no motor C++.
+extern "C" JNIEXPORT void JNICALL Java_com_madcataudiolab_madcatotr_RoomCapture_nativeProcess (JNIEnv* env, jclass, jfloatArray arr, jint frames)
+{
+    if (auto* p = (float*) env->GetPrimitiveArrayCritical (arr, nullptr))
+    {
+        RoomEngine::get().process (p, (int) frames);
+        env->ReleasePrimitiveArrayCritical (arr, p, 0);
+    }
+}
+
+namespace androideq
+{
 #else
 bool supported() { return false; }
+void setRoom (bool, bool) {}
+juce::String takeCrashReport() { return {}; }
 void apply (bool, const eq::Preset&, double) {}
 Status status() { return {}; }
 void setGlobalMode (bool) {}

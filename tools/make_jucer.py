@@ -16,17 +16,26 @@ OUT_DIR = os.path.join(ROOT, "android")
 MODULES = ["juce_core", "juce_events", "juce_data_structures", "juce_graphics", "juce_gui_basics",
            "juce_audio_basics", "juce_audio_formats", "juce_dsp"]
 
-# Serviço do EQ global, religar depois de reiniciar e permissões (ver android/java).
+# Serviço do EQ global e da sala (captura), religar depois de reiniciar e permissões (ver android/java).
 MANIFEST = """<manifest>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
   <application>
-    <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse">
+    <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse|mediaProjection">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Applies the user's headphone equalizer to the audio of other apps (DynamicsProcessing)."/>
     </service>
+    <!-- O Projucer completa o PRIMEIRO <activity> como a tela principal do app. No JUCE 9 (sem notificações push)
+         ela é android.app.Activity: por isso vem declarada aqui antes da nossa tela de autorização. Sem isso a
+         autorização virava a tela inicial (0.4.0 a 0.4.4); com com.rmsl.juce.JuceActivity o app fechava ao abrir
+         (essa classe só existe com push). O CI confere o manifest gerado. -->
+    <activity android:name="android.app.Activity"/>
+    <activity android:name="com.madcataudiolab.madcatotr.CaptureConsentActivity" android:exported="false"
+              android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
     <receiver android:name="com.madcataudiolab.madcatotr.BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>
