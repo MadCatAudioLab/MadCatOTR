@@ -34,15 +34,9 @@ public class CaptureConsentActivity extends Activity
     private void askProjection()
     {
         final MediaProjectionManager m = (MediaProjectionManager) getSystemService (Context.MEDIA_PROJECTION_SERVICE);
-        // Android 14+: pede direto "tela inteira". Assim o sistema não oferece "compartilhar um app",
-        // que abria o app escolhido e deixava o usuário fora do MadCatOTR (e a captura só de áudio precisa da tela toda).
-        Intent ask = null;
-        if (Build.VERSION.SDK_INT >= 34)
-        {
-            try { ask = m.createScreenCaptureIntent (android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()); }
-            catch (Throwable ignored) {}
-        }
-        if (ask == null) ask = m.createScreenCaptureIntent();
+        // O usuário pode escolher "um app" ou "tela inteira": a captura de áudio funciona nos dois casos.
+        // Escolher um app abre esse app; depois da autorização o MadCatOTR volta para a frente (backToApp).
+        final Intent ask = m.createScreenCaptureIntent();
         startActivityForResult (ask, REQ_PROJECTION);
     }
 

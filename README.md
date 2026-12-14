@@ -25,7 +25,7 @@ To uninstall, use Windows *Add or remove programs*: the app removes itself from 
 2. Open MadCatOTR. The EQ is on: it goes into every player that announces itself to Android (Spotify, YouTube Music, Poweramp, Deezer…) and keeps working with the app closed (notification "EQ on"). If an app doesn't get the EQ, tap the **Global EQ** button and turn on **global mode**.
 3. Use one equalizer at a time: turn off Wavelet and other EQs so they don't add up.
 
-**Rooms on Android (experimental):** in the **Room** tab, pick a room. Android asks you to allow audio recording and "capturing what plays on the device": the app captures the audio of the other apps, applies the same rooms as on Windows (plus your EQ) and plays it again, muting the original. If Android asks between one app and the entire screen, choose **entire screen**; the app comes back by itself. Apps that block capture (Spotify, Chrome) keep only the EQ, and videos may lag a little. Pick "No room" to stop capturing.
+**Rooms on Android (experimental):** in the **Room** tab, pick a room. Android asks you to allow audio recording and "capturing what plays on the device": the app captures the audio of the other apps, applies the same rooms as on Windows (plus your EQ) and plays it again, muting the original. Android may ask to share one app or the entire screen: either works, and MadCatOTR comes back by itself. Apps that block capture (Spotify, Chrome) keep only the EQ, and videos may lag a little. Pick "No room" to stop capturing.
 
 The IR tab is Windows only. Everything else (presets, FR, targets, Auto EQ, EasyEQ, import/export) is the same as on Windows.
 
