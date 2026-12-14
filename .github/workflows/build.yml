@@ -1,6 +1,7 @@
 # Compila o MadCatOTR no Windows a cada push e pull request.
 # - Gera o instalador (.exe) e a versão portátil (.zip) como artefatos da execução.
-# - Ao criar uma tag "v*" (ex.: v0.1.1), publica os dois arquivos numa Release do GitHub.
+# - Lançar versão: mude a versão no CMakeLists.txt e envie para a main. Se ainda não existe a Release
+#   "v<versão>", ela é criada (com a tag) e recebe os dois arquivos. Tags "v*" enviadas à mão também publicam.
 name: build
 
 on:
@@ -61,6 +62,14 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path build\MadCatOTR_artefacts\Release\MadCatOTR.exe -DestinationPath "dist\MadCatOTR-${{ steps.ver.outputs.version }}-portatil.zip"
 
+      - name: Baixar o Equalizer APO 1.4.2 (vai dentro do instalador)
+        shell: pwsh
+        run: |
+          $out = "build\EqualizerAPO-x64-1.4.2.exe"
+          Invoke-WebRequest -Uri "https://downloads.sourceforge.net/project/equalizerapo/1.4.2/EqualizerAPO-x64-1.4.2.exe" -OutFile $out -UserAgent "Wget"
+          $h = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "7403be7427bbe1936a40dded082829b6e217fc4f5990fee5cba501f0ae055afa") { throw "Hash do Equalizer APO diferente do esperado: $h" }
+
       - name: Instalador (Inno Setup)
         shell: pwsh
         run: |
@@ -68,7 +77,7 @@ jobs:
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
             if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           } else { $iscc = "iscc" }
-          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DBuildDir=$PWD\build\MadCatOTR_artefacts\Release" installer\MadCatOTR.iss
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DBuildDir=$PWD\build\MadCatOTR_artefacts\Release" "/DApoSetup=$PWD\build\EqualizerAPO-x64-1.4.2.exe" installer\MadCatOTR.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Guardar os arquivos desta execução
@@ -77,22 +86,34 @@ jobs:
           name: MadCatOTR-${{ steps.ver.outputs.version }}-windows
           path: dist/*
 
-      - name: Publicar Release (só em tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release já existe?
+        id: rel
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v${{ steps.ver.outputs.version }}" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) { "exists=true" >> $env:GITHUB_OUTPUT } else { "exists=false" >> $env:GITHUB_OUTPUT }
+          $global:LASTEXITCODE = 0
+
+      - name: Publicar Release (versão nova na main, ou tag v*)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rel.outputs.exists == 'false')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
           files: dist/*
           prerelease: true
           name: MadCatOTR ${{ steps.ver.outputs.version }} (test version / versão de testes)
           body: |
             **Initial test version.** It may have bugs: if something fails, open an issue describing what you did and a screenshot.
 
-            **Install:** download `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` and run it (Equalizer APO must be installed).
-            **Without installing:** download the portable `.zip`, extract it and open `MadCatOTR.exe`.
+            **Install:** download `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` and run it. If Equalizer APO is not installed, it is installed along with it: tick your headphones in its window and restart Windows at the end.
+            **Without installing:** download the portable `.zip`, extract it and open `MadCatOTR.exe` (needs Equalizer APO already installed).
 
             ---
 
             **Versão inicial de testes.** Pode ter bugs: se algo falhar, abra uma issue com o que você fez e um print.
 
-            **Instalar:** baixe `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` e execute (precisa do Equalizer APO instalado).
-            **Sem instalar:** baixe o `.zip` portátil, extraia e abra `MadCatOTR.exe`.
+            **Instalar:** baixe `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` e execute. Se o Equalizer APO não estiver instalado, ele é instalado junto: marque o seu fone na janela dele e reinicie o Windows no fim.
+            **Sem instalar:** baixe o `.zip` portátil, extraia e abra `MadCatOTR.exe` (precisa do Equalizer APO já instalado).

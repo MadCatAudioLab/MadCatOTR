@@ -86,8 +86,8 @@ Os dois primeiros rodam no GitHub a cada push.
 ## Lançar uma versão
 
 1. Mude `project(MadCatOTR VERSION x.y.z)` no `CMakeLists.txt`.
-2. Faça o commit, crie a tag e envie: `git tag v0.1.1 && git push origin main --tags`.
-3. O GitHub Actions compila, gera `MadCatOTR-x.y.z-setup.exe` e `MadCatOTR-x.y.z-portatil.zip` e publica a Release (marcada como pré-lançamento enquanto for fase de testes; tire a marcação no `build.yml` quando sair da fase de testes).
+2. Faça o commit e envie para a `main`.
+3. Se ainda não existe a Release `v<versão>`, o GitHub Actions compila, gera `MadCatOTR-x.y.z-setup.exe` e `MadCatOTR-x.y.z-portatil.zip` e publica a Release, criando a tag (marcada como pré-lançamento enquanto for fase de testes; tire a marcação no `build.yml` quando sair da fase de testes).
 
 Sem tag, cada push também gera os arquivos: eles ficam na execução, aba *Actions*, em *Artifacts*.
 

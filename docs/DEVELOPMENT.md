@@ -86,8 +86,8 @@ The first two run on GitHub on every push.
 ## Releasing a version
 
 1. Change `project(MadCatOTR VERSION x.y.z)` in `CMakeLists.txt`.
-2. Commit, create the tag and push: `git tag v0.1.1 && git push origin main --tags`.
-3. GitHub Actions builds, produces `MadCatOTR-x.y.z-setup.exe` and `MadCatOTR-x.y.z-portatil.zip` and publishes the Release (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
+2. Commit and push to `main`.
+3. If there is no Release `v<version>` yet, GitHub Actions builds, produces `MadCatOTR-x.y.z-setup.exe` and `MadCatOTR-x.y.z-portatil.zip` publishes the Release and creates the tag (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
 
 Without a tag, every push also produces the files: they are in the run, *Actions* tab, under *Artifacts*.
 

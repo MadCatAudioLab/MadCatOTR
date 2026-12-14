@@ -10,13 +10,14 @@
 
 ## Install
 
-1. Install **Equalizer APO** and, in the *Configurator* that opens at the end, tick your headphones or audio output. Restart the PC.
-2. Download **`MadCatOTR-…-setup.exe`** from the [Releases](../../releases) page and run it.
-3. Open MadCatOTR and click **Activate in Equalizer APO**. That's it: every change in the app is heard right away.
+1. Download **`MadCatOTR-…-setup.exe`** from the [Releases](../../releases) page and run it. It is the only thing you need to install.
+2. If Equalizer APO is not on your PC yet, the installer installs it too. A small window from it (*Device Selector*) appears: tick your headphones or audio output and click OK.
+3. At the end, restart Windows (only needed the first time, when Equalizer APO was installed).
+4. Open MadCatOTR and click **Activate in Equalizer APO**. That's it: every change in the app is heard right away.
 
-The installer warns you if Equalizer APO is missing and already unlocks the APO folder so the app can write to it without asking for administrator rights. Prefer not to install? Download the portable `.zip` from the same page, extract it and open `MadCatOTR.exe`.
+The installer also unlocks the APO folder so the app never asks for administrator rights. If Equalizer APO was already installed, steps 2 and 3 are skipped. Prefer not to install? The portable `.zip` on the same page works when Equalizer APO is already installed.
 
-To uninstall, use Windows *Add or remove programs*: the app removes itself from APO's `config.txt` and the lines it had disabled are active again.
+To uninstall, use Windows *Add or remove programs*: the app removes itself from APO's `config.txt` and the lines it had disabled are active again. Equalizer APO stays installed (it has its own uninstaller).
 
 ## Features
 
@@ -34,10 +35,10 @@ Everything you need to change, build and release is in **[docs/DEVELOPMENT.md](d
 
 - **Build on Windows:** Visual Studio 2022 (with *Desktop development with C++*) + CMake, then run `build.bat`.
 - **Every push** to GitHub builds the app on Windows, runs the tests and produces the installer and the `.zip` (*Actions* tab).
-- **Release a version:** change the version in `CMakeLists.txt`, create the `vX.Y.Z` tag and push it. The Release is published automatically with the files.
+- **Release a version:** change the version in `CMakeLists.txt` and push to `main`. The Release is published automatically with the files.
 
 ## Credits and licenses
 
 - Built with [JUCE](https://juce.com) (AGPLv3 or commercial license, including the free *Starter* tier).
 - Auto EQ and smoothing engine from [squig.link / graphtool](https://github.com/squiglink) (BSD Zero Clause), via MadCatEQ.
-- Audio processing by [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (GPL), installed separately.
+- Audio processing by [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) by Jonas Thedering (GPL v2). The installer includes the official, unmodified Equalizer APO 1.4.2 installer; its license is installed in `licenses\` and its source code is on [SourceForge](https://sourceforge.net/projects/equalizerapo/files/).
