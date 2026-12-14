@@ -12,12 +12,24 @@ public:
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override
     {
-        return getCommandLineParameters().contains ("--remove-apo-include");
+        const auto c = getCommandLineParameters();
+        return c.contains ("--remove-apo-include") || c.contains ("--setup-apo");
     }
 
     void initialise (const juce::String& commandLine) override
     {
         // Usado pelo desinstalador: desfaz as mudanças no Equalizer APO e sai, sem abrir janela.
+        // Usado pelo instalador logo depois de instalar o Equalizer APO do zero: liga o MadCatOTR
+        // e desativa o exemplo que vem no config.txt do APO (com backup), sem abrir janela.
+        if (commandLine.contains ("--setup-apo"))
+        {
+            ApoBridge apo;
+            juce::String err;
+            const bool ok = apo.ensureInclude (err) && apo.disableOthers (err);
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
         if (commandLine.contains ("--remove-apo-include"))
         {
             ApoBridge apo;

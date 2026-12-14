@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MadCatOTR VERSION 0.1.0 LANGUAGES C CXX)
+project(MadCatOTR VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,5 +81,5 @@ target_link_libraries(MadCatOTR
         juce::juce_recommended_warning_flags)
 
 if(WIN32)
-    target_link_libraries(MadCatOTR PRIVATE shell32)
+    target_link_libraries(MadCatOTR PRIVATE shell32 advapi32)
 endif()

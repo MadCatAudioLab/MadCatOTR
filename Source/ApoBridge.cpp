@@ -3,6 +3,7 @@
 
 #if JUCE_WINDOWS
 bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode);   // ApoElevate_win.cpp
+int madcatApoDeviceCount();                                                       // ApoElevate_win.cpp
 #endif
 
 namespace
@@ -88,6 +89,12 @@ ApoBridge::Status ApoBridge::refresh()
         st = s;
         return st;
     }
+
+   #if JUCE_WINDOWS
+    s.devices = madcatApoDeviceCount();
+   #else
+    s.devices = juce::SystemStats::getEnvironmentVariable ("MADCATOTR_SIM_DEVICES", "-1").getIntValue();
+   #endif
 
     // teste real de escrita (a permissão da pasta é o que importa)
     auto probe = s.configDir.getNonexistentChildFile ("madcatotr-probe", ".tmp", false);
@@ -250,4 +257,19 @@ bool ApoBridge::removeEverything (juce::String& error)
     backupFile().deleteFile();
     refresh();
     return true;
+}
+
+juce::File ApoBridge::deviceSelectorExe() const
+{
+    // APO 1.4+: DeviceSelector.exe. Versões antigas: Configurator.exe.
+    const auto dir = st.configDir.getParentDirectory();
+    for (auto name : { "DeviceSelector.exe", "Configurator.exe" })
+        if (dir.getChildFile (name).existsAsFile()) return dir.getChildFile (name);
+    return {};
+}
+
+bool ApoBridge::openDeviceSelector()
+{
+    const auto exe = deviceSelectorExe();
+    return exe.existsAsFile() && exe.startAsProcess();
 }

@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** A native equalizer for Windows that uses [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) to process system-wide audio, with the Auto EQ, the targets and the look of [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Initial test version (0.1.0).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
+> ⚠️ **Initial test version (0.1.1).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
 
 ## Install
 

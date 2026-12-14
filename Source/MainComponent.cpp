@@ -997,12 +997,18 @@ void MainComponent::refreshApoUi()
         text = u8 ("Erro ao gravar");
         tip = apoError;
     }
+    else if (s.devices == 0)
+    {
+        text = u8 ("Escolher o fone no APO");
+        tip = u8 ("O Equalizer APO está instalado, mas não está ligado em nenhum dispositivo de áudio, então o EQ não soa.\n")
+            + u8 ("Clique para abrir o Device Selector, marque o seu fone ou saída de áudio, clique em OK e reinicie o Windows.");
+    }
     else
     {
         ok = true;
         text = u8 ("Equalizer APO: ativo");
         tip = u8 ("O EQ da tela é gravado em ") + apo.ourFile().getFullPathName()
-            + u8 ("\nO Equalizer APO aplica na hora, nos dispositivos escolhidos no Configurator dele.");
+            + u8 ("\nO Equalizer APO aplica na hora, nos dispositivos escolhidos no Device Selector dele.");
     }
 
     apoBtn.setButtonText (text);
@@ -1056,6 +1062,12 @@ void MainComponent::onApoButton()
                      else toast (err, true);
                      refreshApoUi();
                  });
+        return;
+    }
+
+    if (s.devices == 0)
+    {
+        if (! apo.openDeviceSelector()) toast (u8 ("Device Selector do Equalizer APO não encontrado."), true);
         return;
     }
 
@@ -1398,11 +1410,9 @@ void MainComponent::showGearMenu()
     m.addSeparator();
     m.addItem (u8 ("Abrir a pasta de config do Equalizer APO"), apo.status().installed, false,
                [this] { apo.status().configDir.startAsProcess(); });
-    m.addItem (u8 ("Abrir o Configurator do Equalizer APO (escolher dispositivos)"), apo.status().installed, false, [this]
+    m.addItem (u8 ("Escolher dispositivos no Equalizer APO (Device Selector)"), apo.status().installed, false, [this]
     {
-        auto exe = apo.status().configDir.getParentDirectory().getChildFile ("Configurator.exe");
-        if (exe.existsAsFile()) exe.startAsProcess();
-        else toast (u8 ("Configurator.exe não encontrado."), true);
+        if (! apo.openDeviceSelector()) toast (u8 ("Device Selector do Equalizer APO não encontrado."), true);
     });
     m.addItem (u8 ("Deixar só o MadCatOTR ativo no config.txt"), apo.status().installed, false, [this]
     {

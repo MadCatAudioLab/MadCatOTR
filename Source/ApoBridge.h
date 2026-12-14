@@ -19,6 +19,7 @@ public:
         bool writable = false;         // dá para gravar na pasta sem ser administrador
         bool includePresent = false;   // config.txt já inclui o nosso arquivo
         juce::File configDir;
+        int devices = -1;              // dispositivos marcados no Device Selector do APO (-1 = não sabe)
         juce::StringArray otherActiveLines;   // linhas ativas do config.txt que não são nossas
         juce::String error;
     };
@@ -53,6 +54,10 @@ public:
     juce::File backupFile() const { return st.configDir.getChildFile ("config.txt.madcatotr-backup"); }
 
     static juce::File findConfigDir();
+
+    // Device Selector do APO (onde se marcam os dispositivos). Pede administrador ao abrir.
+    juce::File deviceSelectorExe() const;
+    bool openDeviceSelector();
 
 private:
     bool makeBackupOnce (juce::String& error);

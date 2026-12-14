@@ -77,6 +77,8 @@ Name: "{autodesktop}\MadCatOTR"; Filename: "{app}\MadCatOTR.exe"; Tasks: desktop
 Filename: "{tmp}\EqualizerAPO-setup.exe"; Parameters: "/S"; StatusMsg: "{cm:InstallingApo}"; Flags: waituntilterminated; Check: InstallApoNow
 ; permissão de escrita (Modificar) para o grupo Usuários na pasta config do APO
 Filename: "{sys}\icacls.exe"; Parameters: """{code:ApoConfigDir}"" /grant *S-1-5-32-545:(OI)(CI)M"; Flags: runhidden; Check: ApoInstalled; StatusMsg: "{cm:Unlocking}"
+; APO recém-instalado: já liga o MadCatOTR e desativa o exemplo que vem no config.txt (com backup)
+Filename: "{app}\MadCatOTR.exe"; Parameters: "--setup-apo"; Flags: runhidden waituntilterminated; Check: ApoWasMissingNow
 Filename: "{app}\MadCatOTR.exe"; Description: "{cm:OpenApp}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -101,6 +103,11 @@ end;
 function InstallApoNow: Boolean;
 begin
   Result := ApoWasMissing and not ApoInstalled;
+end;
+
+function ApoWasMissingNow: Boolean;
+begin
+  Result := ApoWasMissing and ApoInstalled;
 end;
 
 function InitializeSetup: Boolean;

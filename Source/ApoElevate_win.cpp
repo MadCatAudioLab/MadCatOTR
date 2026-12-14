@@ -38,4 +38,20 @@ bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode)
     return true;
 }
 
+// Quantos dispositivos estão com o Equalizer APO instalado (marcados no Device Selector).
+// O APO cria uma subchave por dispositivo em HKLM\SOFTWARE\EqualizerAPO\Child APOs. -1 = não deu para ler.
+int madcatApoDeviceCount()
+{
+    HKEY key = nullptr;
+    const LONG r = RegOpenKeyExW (HKEY_LOCAL_MACHINE, L"SOFTWARE\\EqualizerAPO\\Child APOs", 0,
+                                  KEY_READ | KEY_WOW64_64KEY, &key);
+    if (r == ERROR_FILE_NOT_FOUND) return 0;
+    if (r != ERROR_SUCCESS) return -1;
+    DWORD subKeys = 0;
+    const LONG q = RegQueryInfoKeyW (key, nullptr, nullptr, nullptr, &subKeys, nullptr, nullptr,
+                                     nullptr, nullptr, nullptr, nullptr, nullptr);
+    RegCloseKey (key);
+    return q == ERROR_SUCCESS ? (int) subKeys : -1;
+}
+
 #endif
