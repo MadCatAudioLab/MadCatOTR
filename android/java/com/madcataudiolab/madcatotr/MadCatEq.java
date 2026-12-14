@@ -1,0 +1,89 @@
+// MadCatOTR (Android) - ponte entre o app (C++/JUCE) e o EQ global do Android.
+//
+// O C++ chama estes métodos estáticos por JNI. O EQ é guardado nas preferências e aplicado pelo
+// EqService (serviço em primeiro plano), que liga um DynamicsProcessing em cada sessão de áudio
+// anunciada pelos players (e, no modo global, na sessão 0, a mistura de todos os apps).
+package com.madcataudiolab.madcatotr;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+
+public final class MadCatEq
+{
+    static final String PREFS = "madcatotr_eq";
+
+    private MadCatEq() {}
+
+    static SharedPreferences prefs (Context c) { return c.getSharedPreferences (PREFS, Context.MODE_PRIVATE); }
+
+    // freqs = frequência de corte (borda superior) de cada banda; gains = ganho de cada banda (dB).
+    public static void apply (Context ctx, boolean on, float preampDb, float[] freqs, float[] gains)
+    {
+        final StringBuilder f = new StringBuilder(), g = new StringBuilder();
+        for (int i = 0; i < freqs.length && i < gains.length; ++i)
+        {
+            if (i > 0) { f.append (','); g.append (','); }
+            f.append (freqs[i]);
+            g.append (gains[i]);
+        }
+        prefs (ctx).edit()
+            .putBoolean ("on", on)
+            .putFloat ("preamp", preampDb)
+            .putString ("freqs", f.toString())
+            .putString ("gains", g.toString())
+            .apply();
+        sync (ctx);
+    }
+
+    public static void setGlobalMode (Context ctx, boolean global)
+    {
+        prefs (ctx).edit().putBoolean ("global", global).apply();
+        sync (ctx);
+    }
+
+    public static boolean globalMode (Context ctx) { return prefs (ctx).getBoolean ("global", false); }
+
+    // "ativo;sessões;global;erro"
+    public static String status (Context ctx)
+    {
+        final EqService s = EqService.instance;
+        final boolean running = s != null;
+        return (running ? "1" : "0") + ";" + (running ? s.sessionCount() : 0) + ";"
+             + (globalMode (ctx) ? "1" : "0") + ";" + (running ? s.lastError() : EqService.startError);
+    }
+
+    // Liga ou desliga o serviço conforme o estado guardado; com ele ligado, só manda reler o EQ.
+    static void sync (Context ctx)
+    {
+        final boolean on = prefs (ctx).getBoolean ("on", false);
+        final Intent i = new Intent (ctx, EqService.class);
+        try
+        {
+            if (on)
+            {
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService (i);
+                else ctx.startService (i);
+            }
+            else ctx.stopService (i);
+            EqService.startError = "";
+        }
+        catch (Exception e)
+        {
+            EqService.startError = e.toString();
+        }
+    }
+
+    static float[] parse (String s)
+    {
+        if (s == null || s.isEmpty()) return new float[0];
+        final String[] p = s.split (",");
+        final float[] out = new float[p.length];
+        for (int i = 0; i < p.length; ++i)
+        {
+            try { out[i] = Float.parseFloat (p[i]); } catch (NumberFormatException e) { out[i] = 0; }
+        }
+        return out;
+    }
+}

@@ -53,7 +53,11 @@ void check (std::function<void (Result)> done)
                     r.setupUrl = {};
                     if (auto* assets = rel["assets"].getArray())
                         for (auto& a : *assets)
+                           #if JUCE_ANDROID
+                            if (a["name"].toString().endsWithIgnoreCase (".apk"))
+                           #else
                             if (a["name"].toString().endsWithIgnoreCase ("-setup.exe"))
+                           #endif
                                 r.setupUrl = a["browser_download_url"].toString();
                 }
                 r.ok = r.latest.isNotEmpty();

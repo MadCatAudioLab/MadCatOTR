@@ -3,9 +3,17 @@
 #include "Updater.h"
 #include "I18n.h"
 #include "IrStore.h"
+#include "FilePick.h"
 
 namespace
 {
+    // Celular: o Android não deixa um app aplicar convolução no áudio dos outros apps, então as abas IR e
+    // Sala ficam só no Windows (ver AndroidEq.h). MADCAT_PREVIEW_MOBILE=1 mostra a tela do celular no PC.
+   #if JUCE_ANDROID || MADCAT_PREVIEW_MOBILE
+    constexpr bool kMobile = true;
+   #else
+    constexpr bool kMobile = false;
+   #endif
 
     const double rates[] = { 44100, 48000, 88200, 96000, 176400, 192000 };
 
@@ -321,6 +329,14 @@ MainComponent::MainComponent()
                             + u8 ("Também ajusta as restrições e a normalização dos presets dos targets."));
     tabEasy.setTooltip (u8 ("EasyEQ: escolha a região e o estilo; o app corrige só aquela região."));
     tabIr.setTooltip (u8 ("Respostas ao impulso (.wav) aplicadas pelo Equalizer APO antes do EQ."));
+    tabPresets.getProperties().set ("bold", true);
+    tabPresets.onClick = [this] { setTab ("presets"); };
+    addChildComponent (tabPresets);
+    if (kMobile)
+    {
+        tabIr.setVisible (false);
+        tabRoom.setVisible (false);
+    }
 
     // bandas
     bands.setPreset (&state.work);
@@ -718,7 +734,8 @@ void MainComponent::refreshPreamp()
 
 void MainComponent::setTab (const juce::String& t)
 {
-    state.tab = (t == "auto" || t == "easy" || t == "ir" || t == "room") ? t : "bands";
+    state.tab = (t == "auto" || t == "easy" || (! kMobile && (t == "ir" || t == "room")) || (compact && t == "presets")) ? t : "bands";
+    tabPresets.setToggleState (state.tab == "presets", juce::dontSendNotification);
     tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
     tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
     tabEasy.setToggleState (state.tab == "easy", juce::dontSendNotification);
@@ -729,6 +746,9 @@ void MainComponent::setTab (const juce::String& t)
     easyPanel.setVisible (state.tab == "easy");
     irPanel.setVisible (state.tab == "ir");
     roomPanel.setVisible (state.tab == "room");
+    for (juce::Component* c : { (juce::Component*) &presets, (juce::Component*) &frBtn, (juce::Component*) &imgSlot })
+        c->setVisible (! compact || state.tab == "presets");
+    frClear.setVisible (! state.fr.empty() && (! compact || state.tab == "presets"));
     refreshWaveletBar();
     refreshTargetOverlay();
     savePending = true;
@@ -795,7 +815,7 @@ void MainComponent::refreshFrDisplay()
         graph.setFrRange (c - nv.y / 2, c + nv.y / 2);
         frBtn.setButtonText (state.fr.name);
         frBtn.setTooltip (u8 ("FR do fone carregada. Clique para trocar."));
-        frClear.setVisible (true);
+        frClear.setVisible (! compact || state.tab == "presets");
     }
     refreshTargetOverlay();
     resized();
@@ -952,7 +972,7 @@ void MainComponent::loadTargetFile()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
     {
-        const auto f = fc.getResult();
+        const auto f = filepick::result (fc);
         if (f == juce::File()) return;
         auto c = squig::tsvParse (f.loadFileAsString().toStdString());
         if (c.size() < 10) { toast (f.getFileName() + u8 (": não parece um target (frequência, dB)."), true); return; }
@@ -973,7 +993,7 @@ void MainComponent::loadFr()
                               | juce::FileBrowserComponent::canSelectMultipleItems,
                           [this] (const juce::FileChooser& fc)
     {
-        if (! fc.getResults().isEmpty()) setFrFromFiles (fc.getResults());
+        if (! filepick::results (fc).isEmpty()) setFrFromFiles (filepick::results (fc));
     });
 }
 
@@ -1047,7 +1067,7 @@ void MainComponent::addIr()
     {
         juce::StringArray errs;
         int ok = 0;
-        for (auto& f : fc.getResults())
+        for (auto& f : filepick::results (fc))
         {
             juce::String err;
             auto it = irs::import (f, err);
@@ -1068,6 +1088,12 @@ void MainComponent::addIr()
 
 void MainComponent::applyToApo()
 {
+   #if JUCE_ANDROID
+    // Android: o EQ global (DynamicsProcessing) recebe a curva da tela já amostrada; sem IRs nem sala.
+    androideq::apply (state.eqOn, state.work, anchorMatchDb());
+    refreshAndroidUi();
+    return;
+   #endif
     const auto& s = apo.status();
     if (! s.installed || ! s.writable || ! s.includePresent) return;
 
@@ -1116,8 +1142,37 @@ void MainComponent::refreshRoomInfo (double headroomDb, const juce::String& err)
     roomPanel.setInfo (t);
 }
 
+void MainComponent::refreshAndroidUi()
+{
+    droidStatus = androideq::status();
+    const auto& s = droidStatus;
+    juce::String text, tip;
+    bool ok = false;
+    if (! state.eqOn)
+        text = u8 ("EQ global: desligado");
+    else if (! s.running)
+    {
+        text = u8 ("EQ global: iniciando…");
+        tip = s.error;
+    }
+    else
+    {
+        ok = true;
+        text = s.global ? u8 ("EQ global: todos os apps")
+                        : u8 ("EQ global: ") + juce::String (s.sessions) + (s.sessions == 1 ? u8 (" app") : u8 (" apps"));
+    }
+    if (s.error.isNotEmpty()) text << " (!)";
+    apoBtn.setButtonText (text);
+    apoBtn.setTooltip (tip);
+    apoBtn.getProperties().set ("primary", ok);
+    apoBtn.repaint();
+    othersBtn.setVisible (false);
+    resized();
+}
+
 void MainComponent::refreshApoUi()
 {
+    if (kMobile) { refreshAndroidUi(); return; }
     const auto& s = apo.status();
     juce::String text, tip;
     bool ok = false;
@@ -1173,6 +1228,32 @@ void MainComponent::refreshApoUi()
 
 void MainComponent::onApoButton()
 {
+    if (kMobile)
+    {
+        const auto st = droidStatus;
+        juce::PopupMenu m;
+        m.addSectionHeader (st.global ? u8 ("Modo global: o EQ vai na saída de todos os apps.")
+                                      : u8 ("O EQ vai nos players que se anunciam ao Android (Spotify, YouTube Music, Poweramp, Deezer…)."));
+        if (st.error.isNotEmpty()) m.addItem (st.error.substring (0, 90), false, false, nullptr);
+        m.addItem (u8 ("Modo global (todos os apps; nem todo aparelho aceita)"), true, st.global, [this, st]
+        {
+            androideq::setGlobalMode (! st.global);
+            juce::Timer::callAfterDelay (400, [safe = juce::Component::SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->refreshAndroidUi(); });
+        });
+        m.addItem (u8 ("Como funciona"), [this]
+        {
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                .withIconType (juce::MessageBoxIconType::NoIcon)
+                .withTitle (u8 ("EQ global no Android"))
+                .withMessage (u8 ("O app manda a curva da tela para o equalizador do próprio Android (DynamicsProcessing), que roda com o app fechado.\n\n")
+                              + u8 ("Normal: o EQ entra em cada player que se anuncia ao Android, como Spotify, YouTube Music, Poweramp e Deezer. Se um app não pegar o EQ, ligue o modo global.\n\n")
+                              + u8 ("Use um só equalizador por vez: desligue o Wavelet e outros EQs para os efeitos não somarem."))
+                .withButton ("OK", 1)
+                .withAssociatedComponent (this), nullptr);
+        });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (apoBtn));
+        return;
+    }
     const auto& s = apo.status();
     if (! s.installed)
     {
@@ -1438,7 +1519,7 @@ void MainComponent::importFiles()
         int ok = 0, wavelets = 0;
         juce::StringArray bad, warnings;
         juce::String firstId;
-        for (auto& f : fc.getResults())
+        for (auto& f : filepick::results (fc))
         {
             auto r = eq::parseApo (f.loadFileAsString().toStdString());
             if (r.preset.bands.empty() && r.preset.graphic.empty()) { bad.add (f.getFileName()); continue; }
@@ -1490,11 +1571,11 @@ void MainComponent::exportPreset (bool wavelet)
                               | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this, wavelet] (const juce::FileChooser& fc)
     {
-        auto f = fc.getResult();
+        auto f = filepick::saveTarget (fc, "MadCatOTR.txt");
         if (f == juce::File()) return;
         if (! f.hasFileExtension ("txt")) f = f.withFileExtension ("txt");
         const auto text = wavelet ? u8 (eq::graphicLine (toWavelet (state.work))) + "\n" : u8 (eq::toApo (state.work, false));
-        if (f.replaceWithText (text)) toast (u8 ("Exportado: ") + f.getFileName());
+        if (f.replaceWithText (text) && filepick::commit (fc, f)) toast (u8 ("Exportado: ") + f.getFileName());
         else toast (u8 ("Não foi possível gravar ") + f.getFullPathName(), true);
     });
 }
@@ -1507,7 +1588,7 @@ void MainComponent::exportCurveCsv()
                               | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this] (const juce::FileChooser& fc)
     {
-        auto f = fc.getResult();
+        auto f = filepick::saveTarget (fc, "MadCatOTR.txt");
         if (f == juce::File()) return;
         if (! f.hasFileExtension ("csv")) f = f.withFileExtension ("csv");
         const double fs = state.graphRate;
@@ -1521,7 +1602,7 @@ void MainComponent::exportCurveCsv()
             if (withFr) out << "," << juce::String (frDisp.at (hz), 4) << "," << juce::String (frDisp.at (hz) + e, 4);
             out << "\n";
         }
-        if (f.replaceWithText (out)) toast (u8 ("Curva salva: ") + f.getFileName());
+        if (f.replaceWithText (out) && filepick::commit (fc, f)) toast (u8 ("Curva salva: ") + f.getFileName());
         else toast (u8 ("Não foi possível gravar ") + f.getFullPathName(), true);
     });
 }
@@ -1539,7 +1620,7 @@ void MainComponent::exportResultCsv()
                               | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this] (const juce::FileChooser& fc)
     {
-        auto f = fc.getResult();
+        auto f = filepick::saveTarget (fc, "MadCatOTR.txt");
         if (f == juce::File()) return;
         if (! f.hasFileExtension ("csv")) f = f.withFileExtension ("csv");
         const double fs = state.graphRate;
@@ -1549,7 +1630,7 @@ void MainComponent::exportResultCsv()
             const double e = state.eqOn ? eq::presetResponseDb (state.work, hz, fs) : 0.0;
             out << juce::String (hz, 4) << "," << juce::String (frDisp.at (hz) + e, 3) << "\r\n";
         }
-        if (f.replaceWithText (out, false, false, "\r\n")) toast (u8 ("Curva resultante baixada: ") + f.getFileName());
+        if (f.replaceWithText (out, false, false, "\r\n") && filepick::commit (fc, f)) toast (u8 ("Curva resultante baixada: ") + f.getFileName());
         else toast (u8 ("Não foi possível gravar ") + f.getFullPathName(), true);
     });
 }
@@ -1563,12 +1644,12 @@ void MainComponent::exportFrCsv()
                               | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this] (const juce::FileChooser& fc)
     {
-        auto f = fc.getResult();
+        auto f = filepick::saveTarget (fc, "MadCatOTR.txt");
         if (f == juce::File()) return;
         juce::String out = "Frequency,dB\r\n";
         const auto& fv = squig::fValues();
         for (size_t i = 0; i < fv.size(); ++i) out << juce::String (fv[i], 4) << "," << juce::String (state.fr.grid[i], 3) << "\r\n";
-        if (f.replaceWithText (out)) toast (u8 ("FR salva: ") + f.getFileName());
+        if (f.replaceWithText (out) && filepick::commit (fc, f)) toast (u8 ("FR salva: ") + f.getFileName());
     });
 }
 
@@ -1586,6 +1667,7 @@ void MainComponent::showGearMenu()
     m.addItem (u8 ("Exportar o fone completo (.madcatotr)"), ! state.fr.empty() || ! state.presets.empty(), false, [this] { exportPhone(); });
     m.addItem (u8 ("Importar um fone (.madcatotr)"), [this] { importPhone(); });
     m.addSeparator();
+    if (! kMobile) {
     m.addItem (u8 ("Abrir a pasta de config do Equalizer APO"), apo.status().installed, false,
                [this] { apo.status().configDir.startAsProcess(); });
     m.addItem (u8 ("Escolher dispositivos no Equalizer APO (Device Selector)"), apo.status().installed, false, [this]
@@ -1614,6 +1696,7 @@ void MainComponent::showGearMenu()
             refreshApoUi();
         });
     });
+    }
     m.addSeparator();
     {
         juce::String when = u8 ("nunca");
@@ -1632,7 +1715,8 @@ void MainComponent::showGearMenu()
         });
     }
     m.addSeparator();
-    m.addItem (u8 ("Abrir a pasta de dados do app (presets e IRs)"), [] { store::stateFile().getParentDirectory().startAsProcess(); });
+    if (! kMobile)
+        m.addItem (u8 ("Abrir a pasta de dados do app (presets e IRs)"), [] { store::stateFile().getParentDirectory().startAsProcess(); });
     m.addItem (u8 ("Sobre o MadCatOTR"), [this]
     {
         juce::AlertWindow::showAsync (juce::MessageBoxOptions()
@@ -1668,11 +1752,11 @@ void MainComponent::exportPhone()
                               | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this] (const juce::FileChooser& fc)
     {
-        auto f = fc.getResult();
+        auto f = filepick::saveTarget (fc, "MadCatOTR.txt");
         if (f == juce::File()) return;
         if (! f.hasFileExtension ("madcatotr")) f = f.withFileExtension ("madcatotr");
         f.getParentDirectory().createDirectory();
-        if (f.replaceWithText (store::exportPhone (state)))
+        if (f.replaceWithText (store::exportPhone (state)) && filepick::commit (fc, f))
             toast (u8 ("Fone exportado: \"") + f.getFileName() + "\"" + (state.presets.empty() ? juce::String()
                        : u8 (", com ") + juce::String ((int) state.presets.size()) + u8 (" Custom(s)")) + ".");
         else toast (u8 ("Não foi possível gravar ") + f.getFullPathName(), true);
@@ -1686,7 +1770,7 @@ void MainComponent::importPhone()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
     {
-        const auto f = fc.getResult();
+        const auto f = filepick::result (fc);
         if (f == juce::File()) return;
         const auto json = f.loadFileAsString();
         confirm (u8 ("Importar o fone"),
@@ -1751,7 +1835,7 @@ void MainComponent::checkUpdate (bool manual)
                       u8 ("Atualizar"), [safe, r]
         {
             if (safe == nullptr) return;
-            if (r.setupUrl.isEmpty()) { juce::URL (r.pageUrl).launchInDefaultBrowser(); return; }
+            if (r.setupUrl.isEmpty() || kMobile) { juce::URL (r.setupUrl.isNotEmpty() ? r.setupUrl : r.pageUrl).launchInDefaultBrowser(); return; }
             safe->toast (u8 ("Baixando a atualização…"));
             updater::download (r.setupUrl, [safe, r] (juce::File f, juce::String err)
             {
@@ -1804,6 +1888,11 @@ void MainComponent::timerCallback()
     if (toastLbl.isVisible() && now > toastUntil) toastLbl.setVisible (false);
 
     // a cada 3 s, confere se o APO ou o config.txt mudaram por fora
+    if (kMobile)
+    {
+        if (++ticks % 100 == 0) refreshAndroidUi();
+        return;
+    }
     if (++ticks % 150 == 0)
     {
         const auto before = apo.status();
@@ -1839,12 +1928,17 @@ void MainComponent::paint (juce::Graphics& g)
     const float tw = juce::GlyphArrangement::getStringWidth (MadCatLookAndFeel::uiFont (20.0f, true), "MadCatOTR");
     g.setColour (p.mut);
     g.setFont (MadCatLookAndFeel::uiFont (13.0f));
-    g.drawText (u8 ("EQ para Equalizer APO"), headerArea.withTrimmedLeft ((int) tw + 10), juce::Justification::centredLeft);
+    g.drawText (kMobile ? u8 ("EQ para Android") : u8 ("EQ para Equalizer APO"), headerArea.withTrimmedLeft ((int) tw + 10), juce::Justification::centredLeft);
     g.drawFittedText ("Preamp\ndB", preLblArea, juce::Justification::centredTop, 2);
 }
 
 void MainComponent::resized()
 {
+    const bool wasCompact = compact;
+    compact = getWidth() > 0 && getWidth() < 760;
+    if (compact != wasCompact) { tabPresets.setVisible (compact); setTab (state.tab); return; }   // setTab chama resized de novo
+    if (compact) { layoutCompact(); return; }
+
     auto all = getLocalBounds().reduced (16);
     if (all.getWidth() > 1040) all = all.withSizeKeepingCentre (1040, all.getHeight());
 
@@ -1945,6 +2039,114 @@ void MainComponent::resized()
     }
 }
 
+// Celular (tela estreita): cabeçalho, estado, gráfico, abas (Presets vira uma aba) e a barra de baixo.
+void MainComponent::layoutCompact()
+{
+    auto all = getLocalBounds().reduced (10);
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds()))
+    {
+        // não desenha embaixo da barra de status e da barra de navegação do Android
+        const auto safe = d->safeAreaInsets;
+        all = getLocalBounds().withTrimmedTop ((int) safe.getTop()).withTrimmedBottom ((int) safe.getBottom())
+                  .withTrimmedLeft ((int) safe.getLeft()).withTrimmedRight ((int) safe.getRight()).reduced (10);
+    }
+
+    auto head = all.removeFromTop (32);
+    headerArea = head;
+    gear.setBounds (head.removeFromRight (32).withSizeKeepingCentre (32, 32));
+    head.removeFromRight (6);
+    themeDark.setBounds (head.removeFromRight (32).withSizeKeepingCentre (32, 32));
+    head.removeFromRight (4);
+    themeLight.setBounds (head.removeFromRight (32).withSizeKeepingCentre (32, 32));
+    all.removeFromTop (8);
+
+    auto row = all.removeFromTop (38);
+    eqOnBtn.setBounds (row.removeFromRight (juce::jmin (130, row.getWidth() / 3)));
+    row.removeFromRight (6);
+    apoBtn.setBounds (row);
+    othersBtn.setBounds ({});
+    rateBox.setBounds ({});
+    all.removeFromTop (8);
+
+    auto bar = all.removeFromBottom (40);
+    all.removeFromBottom (8);
+
+    const int graphH = state.tab == "auto" || state.tab == "easy" ? juce::jlimit (170, 260, (int) (all.getHeight() * 0.28))
+                                                                  : juce::jlimit (190, 330, (int) (all.getHeight() * 0.36));
+    auto top = all.removeFromTop (graphH);
+    auto pre = top.removeFromRight (52);
+    top.removeFromRight (6);
+    graph.setBounds (top);
+    csvBtn.setBounds (top.getRight() - 36, top.getY() + 6, 30, 30);
+    resetBtn.setBounds (csvBtn.getBounds().translated (-34, 0));
+    anchorBtn.setBounds (resetBtn.getBounds().translated (-34, 0));
+    preAuto.setBounds (pre.removeFromBottom (28));
+    pre.removeFromBottom (4);
+    preNum.setBounds (pre.removeFromBottom (28));
+    pre.removeFromBottom (2);
+    preLblArea = pre.removeFromTop (32);
+    preSlider.setBounds (pre);
+
+    all.removeFromTop (8);
+    auto tabs = all.removeFromTop (34);
+    {
+        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy };
+        const int gap = 4, tw = (tabs.getWidth() - gap * (shown.size() - 1)) / shown.size();
+        for (auto* t : shown) { t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (gap); }
+        tabIr.setBounds ({});
+        tabRoom.setBounds ({});
+    }
+    all.removeFromTop (8);
+
+    // aba Presets: FR do fone e a lista
+    {
+        auto side = all;
+        auto frRow = side.removeFromTop (40);
+        imgSlot.setBounds (frRow.removeFromLeft (frRow.getHeight()));
+        frRow.removeFromLeft (6);
+        if (! state.fr.empty())
+        {
+            frClear.setBounds (frRow.removeFromRight (28).withSizeKeepingCentre (28, 28));
+            frRow.removeFromRight (6);
+        }
+        frBtn.setBounds (frRow);
+        side.removeFromTop (8);
+        presets.setBounds (side);
+    }
+
+    auto content = all;
+    if (waveletLbl.isVisible())
+    {
+        auto wr = content.removeFromTop (44);
+        waveletDel.setBounds (wr.removeFromRight (120));
+        waveletLbl.setBounds (wr);
+        content.removeFromTop (4);
+    }
+    bands.setBounds (content);
+    autoPanel.setBounds (all);
+    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 250)));
+    irPanel.setBounds ({});
+    roomPanel.setBounds ({});
+
+    // barra de baixo: os 4 botões dividem a largura; o aviso de clipping fica acima do gráfico
+    {
+        const int gap = 6, bw = (bar.getWidth() - gap * 3) / 4;
+        for (auto* b : { &saveBtn, &saveAsBtn, &importBtn, &exportBtn }) { b->setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (gap); }
+        clipLbl.setBounds (graph.getX() + 8, graph.getBottom() - 48, graph.getWidth() - 16, 20);
+    }
+
+    busyLbl.setBounds (getLocalBounds());
+    if (toastLbl.isVisible())
+    {
+        const auto f = MadCatLookAndFeel::uiFont (14.0f);
+        const int textW = (int) juce::GlyphArrangement::getStringWidth (f, toastLbl.getText());
+        const int w = juce::jmin (getWidth() - 24, textW + 36);
+        const int lines = juce::jmin (6, textW / juce::jmax (1, w - 36) + 1);
+        const int h = 18 * lines + 18;
+        toastLbl.setBounds ((getWidth() - w) / 2, bar.getY() - h - 60, w, h);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Imagem do fone
 
@@ -2019,7 +2221,7 @@ void MainComponent::pickPhoneImage()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
     {
-        if (fc.getResult() != juce::File()) setPhoneImage (fc.getResult());
+        if (auto f = filepick::result (fc); f != juce::File()) setPhoneImage (f);
     });
 }
 
