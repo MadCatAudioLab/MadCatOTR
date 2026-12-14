@@ -17,6 +17,68 @@ public final class MadCatEq
     private MadCatEq() {}
 
     // Contexto do app sem precisar recebê-lo do C++ (o JUCE não expõe o dele nos headers públicos).
+    // Relatório de falha: se o app fechar sozinho, guarda o motivo para mostrar na próxima abertura.
+    private static volatile boolean crashLogInstalled = false;
+
+    static void installCrashLog (final Context c)
+    {
+        if (crashLogInstalled || c == null) return;
+        crashLogInstalled = true;
+        final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler ((t, e) ->
+        {
+            try
+            {
+                final java.io.StringWriter w = new java.io.StringWriter();
+                e.printStackTrace (new java.io.PrintWriter (w));
+                String s = "Java [" + t.getName() + "] " + w;
+                if (s.length() > 2500) s = s.substring (0, 2500);
+                prefs (app).edit().putString ("crash", s).commit();
+            }
+            catch (Throwable ignored) {}
+            if (prev != null) prev.uncaughtException (t, e);
+        });
+    }
+
+    // Devolve (e apaga) o relatório da última falha: exceção Java guardada acima ou falha nativa (Android 11+).
+    public static String takeCrashReport()
+    {
+        final Context c = app();
+        if (c == null) return "";
+        installCrashLog (c);
+        final SharedPreferences p = prefs (c);
+        String report = p.getString ("crash", "");
+        if (Build.VERSION.SDK_INT >= 30)
+        {
+            try
+            {
+                final android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService (Context.ACTIVITY_SERVICE);
+                final long seen = p.getLong ("crashSeen", 0);
+                long newest = seen;
+                for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons (null, 0, 5))
+                {
+                    if (x.getTimestamp() <= seen) continue;
+                    newest = Math.max (newest, x.getTimestamp());
+                    final int r = x.getReason();
+                    if (r == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                        || r == android.app.ApplicationExitInfo.REASON_ANR
+                        || (r == android.app.ApplicationExitInfo.REASON_CRASH && report.isEmpty()))
+                    {
+                        if (! report.isEmpty()) report += "\n\n";
+                        report += (r == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ? "Native" : r == android.app.ApplicationExitInfo.REASON_ANR ? "ANR" : "Crash")
+                                + ": " + x.getDescription() + " (Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ")";
+                    }
+                }
+                if (newest == seen && seen == 0) newest = System.currentTimeMillis();
+                p.edit().putLong ("crashSeen", newest).apply();
+            }
+            catch (Throwable ignored) {}
+        }
+        p.edit().remove ("crash").apply();
+        return report;
+    }
+
     static Context app()
     {
         try

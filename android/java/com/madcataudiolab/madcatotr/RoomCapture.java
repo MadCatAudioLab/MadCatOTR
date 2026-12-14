@@ -94,6 +94,7 @@ final class RoomCapture
             if (n <= 0) { if (n < 0) { error = "read " + n; break; } continue; }
             try { nativeProcess (buf, n / 2); }
             catch (Throwable t) { error = t.toString(); break; }
+            if (! running) break;
             out.write (buf, 0, n, AudioTrack.WRITE_BLOCKING);
         }
     }
@@ -101,9 +102,19 @@ final class RoomCapture
     void stop()
     {
         running = false;
-        if (thread != null) { try { thread.join (500); } catch (InterruptedException ignored) {} thread = null; }
-        if (rec != null) { try { rec.stop(); } catch (Exception ignored) {} rec.release(); rec = null; }
-        if (out != null) { try { out.stop(); } catch (Exception ignored) {} out.release(); out = null; }
+        // Para a gravação antes de esperar a thread (desbloqueia o read) e só libera depois que ela terminou:
+        // liberar o AudioRecord/AudioTrack com a thread ainda lendo derruba o app.
+        if (rec != null) { try { rec.stop(); } catch (Exception ignored) {} }
+        if (out != null) { try { out.pause(); out.flush(); } catch (Exception ignored) {} }
+        if (thread != null) { try { thread.join (3000); } catch (InterruptedException ignored) {} }
+        final boolean finished = thread == null || ! thread.isAlive();
+        thread = null;
+        if (finished)
+        {
+            if (rec != null) rec.release();
+            if (out != null) { try { out.stop(); } catch (Exception ignored) {} out.release(); }
+        }
+        rec = null; out = null;
         try { projection.stop(); } catch (Exception ignored) {}
     }
 

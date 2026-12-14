@@ -138,7 +138,7 @@ double RoomEngine::configure (const Settings& s, juce::String& error)
     auto* raw = st.get();
     keep.push_back (std::move (st));
     current.store (raw);
-    while (keep.size() > 4) keep.erase (keep.begin());
+    while (keep.size() > 32) keep.erase (keep.begin());
     return headroom;
 }
 
