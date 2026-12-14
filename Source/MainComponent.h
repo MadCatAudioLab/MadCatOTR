@@ -167,6 +167,11 @@ private:
     // editor
     EqGraph graph;
     juce::TextButton csvBtn, anchorBtn, resetBtn;
+    // Âncora como A/B: ligada = preset original na tela; desligar volta à última edição (anchorEdit).
+    bool anchorOn = false, anchorApplying = false;
+    eq::Preset anchorEdit;
+    double anchorMatchDb() const;   // ganho para o original soar no volume da edição
+    void toggleAnchor();
     juce::Slider preSlider;
     NumberField preNum;
     juce::TextButton preAuto { "Auto" };

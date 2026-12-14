@@ -270,13 +270,9 @@ MainComponent::MainComponent()
     addAndMakeVisible (csvBtn);
 
     // âncora do preset (volta ao original do preset selecionado) e reset (flat, preamp 0), como no MadCatEQ
-    roundIcon (anchorBtn, "anchor", u8 ("Âncora do preset: volta ao preset selecionado como ele é (desfaz as alterações)."));
-    anchorBtn.onClick = [this]
-    {
-        if (! findPreset (state.selectedId)) return;
-        selectPreset (state.selectedId);
-        toast (u8 ("Âncora do preset: voltou ao original."));
-    };
+    roundIcon (anchorBtn, "anchor", u8 ("Âncora do preset: volta aos parâmetros originais do preset. Clique de novo para voltar à sua última edição (A/B, no mesmo volume)."));
+    anchorBtn.setClickingTogglesState (false);
+    anchorBtn.onClick = [this] { toggleAnchor(); };
     addChildComponent (anchorBtn);
     roundIcon (resetBtn, "undo", u8 ("Reset: bandas zeradas (flat) e preamp 0 dB. A âncora volta ao original."));
     resetBtn.onClick = [this]
@@ -531,6 +527,12 @@ bool MainComponent::isModified() const
 
 void MainComponent::workChanged (bool structural)
 {
+    // editar com a âncora ligada: isso vira a nova "última edição"; a âncora continua sendo o preset original
+    if (anchorOn && ! anchorApplying)
+    {
+        anchorOn = false;
+        anchorBtn.setToggleState (false, juce::dontSendNotification);
+    }
     if (structural)
     {
         bands.setPreset (&state.work);
@@ -544,6 +546,52 @@ void MainComponent::workChanged (bool structural)
     applyPending = true;
     savePending = true;
     lastChangeMs = juce::Time::getMillisecondCounter();
+}
+
+static double levelDb (const eq::Preset& p, double fs)
+{
+    // volume percebido aproximado: média de potência da curva (com preamp) entre 200 Hz e 8 kHz
+    double sum = 0; int n = 0;
+    for (double f = 200.0; f <= 8000.0; f *= std::pow (2.0, 1.0 / 12.0), ++n)
+        sum += std::pow (10.0, (eq::presetResponseDb (p, f, fs) + p.preamp) / 10.0);
+    return 10.0 * std::log10 (sum / juce::jmax (1, n));
+}
+
+double MainComponent::anchorMatchDb() const
+{
+    if (! anchorOn) return 0.0;
+    double g = levelDb (anchorEdit, state.graphRate) - levelDb (state.work, state.graphRate);
+    // só sobe até onde o original não clipa
+    const double room = -(eq::peakDb (state.work, state.graphRate) + state.work.preamp);
+    return juce::jmin (g, juce::jmax (0.0, room));
+}
+
+void MainComponent::toggleAnchor()
+{
+    const auto p = findPreset (state.selectedId);
+    if (! p) return;
+    const juce::ScopedValueSetter<bool> applying (anchorApplying, true);
+    if (! anchorOn)
+    {
+        anchorEdit = state.work;
+        state.work = p->preset;
+        anchorOn = true;
+    }
+    else
+    {
+        state.work = anchorEdit;
+        anchorOn = false;
+    }
+    anchorBtn.setToggleState (anchorOn, juce::dontSendNotification);
+    graph.setSelected (0);
+    workChanged (true);
+    if (anchorOn)
+    {
+        const double g = anchorMatchDb();
+        toast (u8 ("Âncora: preset original") + (std::abs (g) >= 0.1 ? u8 (" (volume igualado à edição: ") + juce::String (g, 1) + " dB)" : juce::String())
+               + u8 (". Clique de novo para voltar à sua edição."));
+    }
+    else toast (u8 ("De volta à sua última edição."));
 }
 
 void MainComponent::selectPreset (const juce::String& id)
@@ -641,7 +689,7 @@ void MainComponent::refreshTitle()
     if (! state.work.graphic.empty()) t << u8 ("  ·  Wavelet");
     graph.setTitle (t);
 
-    anchorBtn.setVisible (isModified() && findPreset (state.selectedId).has_value());
+    anchorBtn.setVisible ((anchorOn || isModified()) && findPreset (state.selectedId).has_value());
 
     static int lastMod = -1;
     const int m = isModified() ? 1 : 0;
@@ -1039,6 +1087,7 @@ void MainComponent::applyToApo()
 
         auto p = state.work;
         p.preamp -= rp.headroomDb;
+        p.preamp += anchorMatchDb();   // A/B da âncora no mesmo volume
         auto lines = juce::StringArray::fromLines (u8 (eq::toApo (p)));
         const auto irLines = irs::apoLines (state.irs, s.configDir, state.graphRate, irErrors);
         // ordem: preamp, IRs, EQ do fone, sala (EQ e sala são lineares, a ordem entre eles não muda o som)
