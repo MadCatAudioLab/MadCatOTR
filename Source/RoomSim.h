@@ -35,6 +35,10 @@ namespace room
     // Só calcula a folga quando apoDir é inválido (usado para o estado "sem sala" do A/B).
     Prepared prepare (const juce::String& id, double amount, double rate, const juce::File& apoDir, juce::String& error);
 
+    // Resposta da sala pronta para um motor próprio (Android): 4 canais LE, LD, RE, RD na taxa rate, já com a
+    // quantidade e o ganho do A/B nivelado; headroomDb = quanto baixar o preamp (como no APO).
+    juce::AudioBuffer<float> buildIr (const juce::String& id, double amount, double rate, double& headroomDb, juce::String& error);
+
     // Apaga a pasta MadCatOTR-Room do APO.
     void removeFiles (const juce::File& apoDir);
 

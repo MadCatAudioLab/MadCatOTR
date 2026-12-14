@@ -9,6 +9,10 @@
 
 namespace filepick
 {
+    // Filtro do seletor ao abrir. No Android, .csv e .txt chegam com tipos variados (text/csv, application/vnd.ms-excel,
+    // octet-stream...) e ficavam cinzas; lá o seletor mostra tudo e o app confere o conteúdo.
+    juce::String openFilter (const juce::String& desktopPatterns);
+
     juce::Array<juce::File> results (const juce::FileChooser& fc);
     juce::File result (const juce::FileChooser& fc);
 

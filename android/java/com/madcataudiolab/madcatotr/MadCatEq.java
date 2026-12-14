@@ -38,6 +38,21 @@ public final class MadCatEq
         if (c != null) setGlobalMode (c, global);
     }
 
+    // Liga ou desliga a sala nos outros apps. Ligar pede as autorizações (tela do sistema) se a captura não está ativa.
+    public static void setRoom (boolean on)
+    {
+        final Context c = app();
+        if (c == null) return;
+        prefs (c).edit().putBoolean ("room", on).apply();
+        final EqService s = EqService.instance;
+        if (on && (s == null || ! s.roomActive()) && prefs (c).getBoolean ("on", false))
+        {
+            final Intent i = new Intent (c, CaptureConsentActivity.class).addFlags (Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity (i);
+        }
+        sync (c);
+    }
+
     public static String status()
     {
         final Context c = app();
@@ -79,13 +94,16 @@ public final class MadCatEq
         final EqService s = EqService.instance;
         final boolean running = s != null;
         return (running ? "1" : "0") + ";" + (running ? s.sessionCount() : 0) + ";"
-             + (globalMode (ctx) ? "1" : "0") + ";" + (running ? s.lastError() : EqService.startError);
+             + (globalMode (ctx) ? "1" : "0") + ";" + (running && s.roomActive() ? "1" : "0") + ";"
+             + (running && ! s.lastError().isEmpty() ? s.lastError() : EqService.startError);
     }
 
     // Liga ou desliga o serviço conforme o estado guardado; com ele ligado, só manda reler o EQ.
     static void sync (Context ctx)
     {
         final boolean on = prefs (ctx).getBoolean ("on", false);
+        final EqService running = EqService.instance;
+        if (on && running != null) { running.update(); return; }   // já ligado: só reaplica (rápido, ao arrastar)
         final Intent i = new Intent (ctx, EqService.class);
         try
         {

@@ -152,7 +152,11 @@ private:
     ApoBridge apo;
     PresetCalculator calc;
     eq::FrCurve frDisp, tgDisp;
-    juce::Image catMask;
+    juce::Image catMask, catCache;
+    juce::Colour catCacheColour;
+   #if JUCE_ANDROID
+    juce::OpenGLContext glContext;
+   #endif
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TooltipWindow tooltips { this, 700 };
 
@@ -179,6 +183,7 @@ private:
     juce::TextButton tabPresets { u8 ("Presets") };   // só no layout de celular (lista lateral vira aba)
     bool compact = false;   // tela estreita (celular): uma coluna
     androideq::Status droidStatus;
+    bool roomRequested = false;
     void refreshAndroidUi();
     void layoutCompact();
     juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" }, tabRoom { u8 ("Sala") };
