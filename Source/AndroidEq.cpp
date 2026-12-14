@@ -21,29 +21,36 @@ void bandsFor (const eq::Preset& p, std::vector<float>& cutoffs, std::vector<flo
 }
 
 #if JUCE_ANDROID
+} // namespace androideq
+
+#include <jni.h>
+namespace juce { JNIEnv* getEnv() noexcept; }   // do juce_core (juce_JNIHelpers_android), não exposto nos headers públicos
+
+namespace androideq
+{
 namespace
 {
-    // Classe Java do app (android/java). Carregada pelo class loader do app, que funciona em qualquer thread.
+    // Classe Java do app (android/java), pelo class loader da thread (a de mensagens do JUCE é a principal do app).
     jclass eqClass (JNIEnv* env)
     {
         static jclass cls = nullptr;
         if (cls != nullptr) return cls;
-        auto ctx = juce::getAppContext();
-        if (ctx.get() == nullptr) return nullptr;
-        jclass ctxCls = env->GetObjectClass (ctx.get());
-        jmethodID getCl = env->GetMethodID (ctxCls, "getClassLoader", "()Ljava/lang/ClassLoader;");
-        jobject cl = env->CallObjectMethod (ctx.get(), getCl);
+        jclass threadCls = env->FindClass ("java/lang/Thread");
+        jobject thread = env->CallStaticObjectMethod (threadCls, env->GetStaticMethodID (threadCls, "currentThread", "()Ljava/lang/Thread;"));
+        jobject cl = env->CallObjectMethod (thread, env->GetMethodID (threadCls, "getContextClassLoader", "()Ljava/lang/ClassLoader;"));
         jclass clCls = env->FindClass ("java/lang/ClassLoader");
-        jmethodID load = env->GetMethodID (clCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
         jstring name = env->NewStringUTF ("com.madcataudiolab.madcatotr.MadCatEq");
-        auto local = (jclass) env->CallObjectMethod (cl, load, name);
+        auto local = cl != nullptr ? (jclass) env->CallObjectMethod (cl, env->GetMethodID (clCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;"), name)
+                                   : nullptr;
         if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
+        if (local == nullptr)   // plano B: FindClass direto
+        {
+            local = env->FindClass ("com/madcataudiolab/madcatotr/MadCatEq");
+            if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
+        }
         if (local != nullptr) cls = (jclass) env->NewGlobalRef (local);
-        env->DeleteLocalRef (name);
-        env->DeleteLocalRef (clCls);
-        env->DeleteLocalRef (ctxCls);
-        if (cl != nullptr) env->DeleteLocalRef (cl);
-        if (local != nullptr) env->DeleteLocalRef (local);
+        for (jobject o : { (jobject) name, (jobject) clCls, cl, thread, (jobject) threadCls, (jobject) local })
+            if (o != nullptr) env->DeleteLocalRef (o);
         return cls;
     }
 
@@ -67,8 +74,8 @@ void apply (bool on, const eq::Preset& p, double extraPreampDb)
     std::vector<float> f, g;
     bandsFor (p, f, g);
     auto jf = toJava (env, f), jg = toJava (env, g);
-    static jmethodID m = env->GetStaticMethodID (cls, "apply", "(Landroid/content/Context;ZF[F[F)V");
-    env->CallStaticVoidMethod (cls, m, juce::getAppContext().get(), (jboolean) on, (jfloat) (p.preamp + extraPreampDb), jf, jg);
+    static jmethodID m = env->GetStaticMethodID (cls, "apply", "(ZF[F[F)V");
+    env->CallStaticVoidMethod (cls, m, (jboolean) on, (jfloat) (p.preamp + extraPreampDb), jf, jg);
     clear (env);
     env->DeleteLocalRef (jf);
     env->DeleteLocalRef (jg);
@@ -80,18 +87,20 @@ Status status()
     auto* env = juce::getEnv();
     auto cls = eqClass (env);
     if (cls == nullptr) { s.error = "MadCatEq.java"; return s; }
-    static jmethodID m = env->GetStaticMethodID (cls, "status", "(Landroid/content/Context;)Ljava/lang/String;");
-    auto js = (jstring) env->CallStaticObjectMethod (cls, m, juce::getAppContext().get());
+    static jmethodID m = env->GetStaticMethodID (cls, "status", "()Ljava/lang/String;");
+    auto js = (jstring) env->CallStaticObjectMethod (cls, m);
     clear (env);
     if (js == nullptr) return s;
-    const auto str = juce::juceString (js);
+    const char* utf = env->GetStringUTFChars (js, nullptr);
+    const auto str = juce::String::fromUTF8 (utf);
+    env->ReleaseStringUTFChars (js, utf);
     env->DeleteLocalRef (js);
     juce::StringArray parts;
     parts.addTokens (str, ";", {});
     s.running = parts[0] == "1";
     s.sessions = parts[1].getIntValue();
     s.global = parts[2] == "1";
-    s.error = parts.size() > 3 ? parts[3] : juce::String();
+    s.error = str.fromFirstOccurrenceOf (";", false, false).fromFirstOccurrenceOf (";", false, false).fromFirstOccurrenceOf (";", false, false);
     return s;
 }
 
@@ -100,8 +109,8 @@ void setGlobalMode (bool global)
     auto* env = juce::getEnv();
     auto cls = eqClass (env);
     if (cls == nullptr) return;
-    static jmethodID m = env->GetStaticMethodID (cls, "setGlobalMode", "(Landroid/content/Context;Z)V");
-    env->CallStaticVoidMethod (cls, m, juce::getAppContext().get(), (jboolean) global);
+    static jmethodID m = env->GetStaticMethodID (cls, "setGlobalMode", "(Z)V");
+    env->CallStaticVoidMethod (cls, m, (jboolean) global);
     clear (env);
 }
 #else

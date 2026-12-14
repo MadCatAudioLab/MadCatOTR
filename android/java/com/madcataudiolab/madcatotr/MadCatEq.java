@@ -16,6 +16,34 @@ public final class MadCatEq
 
     private MadCatEq() {}
 
+    // Contexto do app sem precisar recebê-lo do C++ (o JUCE não expõe o dele nos headers públicos).
+    static Context app()
+    {
+        try
+        {
+            return (Context) Class.forName ("android.app.ActivityThread").getMethod ("currentApplication").invoke (null);
+        }
+        catch (Exception e) { return null; }
+    }
+
+    public static void apply (boolean on, float preampDb, float[] freqs, float[] gains)
+    {
+        final Context c = app();
+        if (c != null) apply (c, on, preampDb, freqs, gains);
+    }
+
+    public static void setGlobalMode (boolean global)
+    {
+        final Context c = app();
+        if (c != null) setGlobalMode (c, global);
+    }
+
+    public static String status()
+    {
+        final Context c = app();
+        return c == null ? "0;0;0;no context" : status (c);
+    }
+
     static SharedPreferences prefs (Context c) { return c.getSharedPreferences (PREFS, Context.MODE_PRIVATE); }
 
     // freqs = frequência de corte (borda superior) de cada banda; gains = ganho de cada banda (dB).
