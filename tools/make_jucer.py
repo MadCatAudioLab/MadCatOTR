@@ -23,19 +23,15 @@ MANIFEST = """<manifest>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
   <application>
     <!-- O Projucer completa o PRIMEIRO <activity> e o PRIMEIRO <receiver> como os do JUCE (tela principal e
          receptor interno). Por isso os do JUCE vêm declarados aqui antes dos nossos; sem isso a nossa tela de
          autorização virava a tela inicial do app (0.4.0 a 0.4.4). -->
     <activity android:name="com.rmsl.juce.JuceActivity"/>
     <receiver android:name="com.rmsl.juce.Receiver" android:exported="false"/>
-    <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse|mediaProjection">
+    <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Applies the user's headphone equalizer to the audio of other apps (DynamicsProcessing)."/>
     </service>
-    <activity android:name="com.madcataudiolab.madcatotr.CaptureConsentActivity" android:exported="false"
-              android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
     <receiver android:name="com.madcataudiolab.madcatotr.BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>
