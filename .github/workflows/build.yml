@@ -149,8 +149,10 @@ jobs:
       - name: Compilar o APK (Gradle)
         working-directory: android/Builds/Android
         run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.1.13356709" "cmake;3.22.1" > /dev/null
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleRelease_Release
           mkdir -p "$GITHUB_WORKSPACE/dist"
           apk=$(find . -path "*outputs/apk*" -name "*.apk" | grep -i release | head -1)
           echo "APK: $apk"
