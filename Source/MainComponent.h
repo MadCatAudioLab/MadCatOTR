@@ -154,9 +154,6 @@ private:
     eq::FrCurve frDisp, tgDisp;
     juce::Image catMask, catCache;
     juce::Colour catCacheColour;
-   #if JUCE_ANDROID
-    juce::OpenGLContext glContext;
-   #endif
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TooltipWindow tooltips { this, 700 };
 

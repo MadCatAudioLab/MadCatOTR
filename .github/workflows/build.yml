@@ -150,15 +150,17 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
           xvfb-run -a JUCE/build/extras/Projucer/Projucer_artefacts/Release/Projucer --resave android/MadCatOTR.jucer
-          # A tela inicial tem de ser a do JUCE (o Projucer completa o primeiro <activity> como a principal).
+          # A tela inicial tem de ser a que o JUCE 9 usa (android.app.Activity, sem notificações push).
+          # 0.4.0-0.4.4: a nossa tela de autorização virou a inicial; 0.4.5-0.5.0: JuceActivity, que não existe
+          # no APK sem push, e o app fechava ao abrir.
           python3 - <<'PY'
           import re, sys
           m = open("android/Builds/Android/app/src/main/AndroidManifest.xml").read()
           acts = re.findall(r"<activity\b.*?</activity>|<activity\b[^>]*/>", m, re.S)
           main = [a for a in acts if "category.LAUNCHER" in a]
-          if len(main) != 1 or "com.rmsl.juce.JuceActivity" not in main[0]:
-              sys.exit("AndroidManifest: a tela inicial não é com.rmsl.juce.JuceActivity")
-          print("Manifest OK: tela inicial = JuceActivity")
+          if len(main) != 1 or 'android:name="android.app.Activity"' not in main[0]:
+              sys.exit("AndroidManifest: a tela inicial não é android.app.Activity")
+          print("Manifest OK: tela inicial = android.app.Activity")
           PY
 
       - name: Compilar o APK (Gradle)

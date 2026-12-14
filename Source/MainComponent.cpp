@@ -333,11 +333,8 @@ MainComponent::MainComponent()
     tabPresets.getProperties().set ("bold", true);
     tabPresets.onClick = [this] { setTab ("presets"); };
     addChildComponent (tabPresets);
-    if (kMobile)   // no Android não há IRs nem salas (só o EQ global)
-    {
+    if (kMobile)
         tabIr.setVisible (false);
-        tabRoom.setVisible (false);
-    }
 
     // bandas
     bands.setPreset (&state.work);
@@ -490,17 +487,11 @@ MainComponent::MainComponent()
     applyPending = true;
 
     setSize (1080, 860);
-   #if JUCE_ANDROID
-    // (sem OpenGL: o desenho pela GPU da 0.4.x é suspeito de derrubar o app ao sair e voltar; fica o fundo em cache)   // desenho pela GPU: no celular o desenho por software deixava a tela pesada
-   #endif
     startTimer (20);
 }
 
 MainComponent::~MainComponent()
 {
-   #if JUCE_ANDROID
-
-   #endif
     stopTimer();
     calc.stop();
     saveNow();
@@ -741,7 +732,7 @@ void MainComponent::refreshPreamp()
 
 void MainComponent::setTab (const juce::String& t)
 {
-    state.tab = (t == "auto" || t == "easy" || (! kMobile && t == "room") || (! kMobile && t == "ir") || (compact && t == "presets")) ? t : "bands";
+    state.tab = (t == "auto" || t == "easy" || t == "room" || (! kMobile && t == "ir") || (compact && t == "presets")) ? t : "bands";
     tabPresets.setToggleState (state.tab == "presets", juce::dontSendNotification);
     tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
     tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
@@ -1106,10 +1097,18 @@ void MainComponent::applyToApo()
         rs.roomId = state.roomId;
         rs.amount = state.roomAmount;
         rs.roomOn = state.roomOn;
-        juce::ignoreUnused (rs);
-        // Android: só o EQ global (as salas ficaram só no Windows). Garante a sala desligada de versões anteriores.
-        androideq::apply (state.eqOn, state.work, anchorMatchDb());
-        if (! roomSynced) { androideq::setRoom (false, false); roomSynced = true; roomRequested = false; }
+        juce::String roomErr;
+        const double headroom = state.roomId.isNotEmpty() ? RoomEngine::get().configure (rs, roomErr) : 0.0;
+        androideq::apply (state.eqOn, state.work, anchorMatchDb() - headroom);
+        const bool wantRoom = state.eqOn && state.roomId.isNotEmpty();
+        // Ao abrir o app só sincroniza: pedir a autorização aqui mandava o usuário para fora do app toda vez que ele voltava.
+        if (! roomSynced || wantRoom != roomRequested)
+        {
+            androideq::setRoom (wantRoom, roomSynced);
+            roomSynced = true;
+            roomRequested = wantRoom;
+        }
+        refreshRoomInfo (headroom, roomErr);
         refreshAndroidUi();
         return;
     }
@@ -2164,12 +2163,10 @@ void MainComponent::layoutCompact()
     all.removeFromTop (8);
     auto tabs = all.removeFromTop (34);
     {
-        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy };
-        if (! kMobile) shown.add (&tabRoom);
+        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy, &tabRoom };
         const int gap = 4, tw = (tabs.getWidth() - gap * (shown.size() - 1)) / shown.size();
         for (auto* t : shown) { t->getProperties().set ("fontSize", 12.5f); t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (gap); }
         tabIr.setBounds ({});
-        if (kMobile) tabRoom.setBounds ({});
     }
     all.removeFromTop (8);
 

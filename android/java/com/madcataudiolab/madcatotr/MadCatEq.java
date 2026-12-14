@@ -105,12 +105,20 @@ public final class MadCatEq
     // asking evita abrir a autorização de novo enquanto ela ainda está na tela.
     static volatile long askingSince = 0;
 
-    // Salas no Android foram retiradas (só o EQ global). Mantido para desligar a sala de versões anteriores.
     public static void setRoom (boolean on, boolean ask)
     {
         final Context c = app();
         if (c == null) return;
-        prefs (c).edit().putBoolean ("room", false).apply();
+        prefs (c).edit().putBoolean ("room", on).apply();
+        final EqService s = EqService.instance;
+        final long now = android.os.SystemClock.elapsedRealtime();
+        if (ask && on && (s == null || ! s.roomActive()) && prefs (c).getBoolean ("on", false)
+             && (askingSince == 0 || now - askingSince > 60000))
+        {
+            askingSince = now;
+            final Intent i = new Intent (c, CaptureConsentActivity.class).addFlags (Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity (i);
+        }
         sync (c);
     }
 
