@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "android")
 
 MODULES = ["juce_core", "juce_events", "juce_data_structures", "juce_graphics", "juce_gui_basics",
-           "juce_audio_basics", "juce_audio_formats", "juce_dsp", "juce_opengl"]
+           "juce_audio_basics", "juce_audio_formats", "juce_dsp", "juce_gui_extra", "juce_opengl"]
 
 # Serviço do EQ global e da sala (captura), religar depois de reiniciar e permissões (ver android/java).
 MANIFEST = """<manifest>
