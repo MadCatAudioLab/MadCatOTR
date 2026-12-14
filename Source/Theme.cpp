@@ -105,7 +105,8 @@ void MadCatLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
 juce::Font MadCatLookAndFeel::getTextButtonFont (juce::TextButton& b, int h)
 {
     const bool bold = b.getProperties()["bold"];
-    return uiFont (juce::jmin (15.0f, h * 0.48f), bold);
+    const float maxSize = b.getProperties().contains ("fontSize") ? (float) b.getProperties()["fontSize"] : 15.0f;   // abas no celular
+    return uiFont (juce::jmin (maxSize, h * 0.48f), bold);
 }
 
 void MadCatLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)

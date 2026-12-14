@@ -14,19 +14,23 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "android")
 
 MODULES = ["juce_core", "juce_events", "juce_data_structures", "juce_graphics", "juce_gui_basics",
-           "juce_audio_basics", "juce_audio_formats", "juce_dsp"]
+           "juce_audio_basics", "juce_audio_formats", "juce_dsp", "juce_gui_extra", "juce_opengl"]
 
-# Serviço do EQ global, religar depois de reiniciar e permissões (ver android/java).
+# Serviço do EQ global e da sala (captura), religar depois de reiniciar e permissões (ver android/java).
 MANIFEST = """<manifest>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
   <application>
-    <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse">
+    <service android:name="com.madcataudiolab.madcatotr.EqService" android:exported="false" android:foregroundServiceType="specialUse|mediaProjection">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Applies the user's headphone equalizer to the audio of other apps (DynamicsProcessing)."/>
     </service>
+    <activity android:name="com.madcataudiolab.madcatotr.CaptureConsentActivity" android:exported="false"
+              android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"/>
     <receiver android:name="com.madcataudiolab.madcatotr.BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>

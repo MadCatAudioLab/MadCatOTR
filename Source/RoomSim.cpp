@@ -218,6 +218,21 @@ Prepared prepare (const juce::String& id, double amount, double rate, const juce
     return out;
 }
 
+juce::AudioBuffer<float> buildIr (const juce::String& id, double amount, double rate, double& headroomDb, juce::String& error)
+{
+    headroomDb = 0;
+    if (find (id) == nullptr) { error = u8 ("Sala desconhecida."); return {}; }
+    auto buf = load (id);
+    if (buf.getNumSamples() == 0) { error = u8 ("Não foi possível ler os dados da sala."); return {}; }
+    const auto aTag = amountTag (amount);
+    const int direct = metas().count (id) ? metas()[id].direct : 48;
+    applyAmount (buf, aTag.getDoubleValue() / 100.0, direct + 96);
+    const auto a = analyse (buf, kRoomRate);
+    headroomDb = juce::jmax (0.0, std::ceil (a.peakDb * 10.0) / 10.0);
+    buf.applyGain ((float) a.gain);
+    return std::abs (rate - kRoomRate) < 1.0 ? buf : irs::resample (buf, kRoomRate, rate);
+}
+
 void removeFiles (const juce::File& apoDir)
 {
     apoDir.getChildFile ("MadCatOTR-Room").deleteRecursively();

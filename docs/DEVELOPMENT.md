@@ -68,7 +68,7 @@ one-column phone layout, `MainComponent::layoutCompact`). Only the audio bridge 
 
 - `Source/AndroidEq.*`: curve → bands + JNI calls. `android/java/…`: foreground service, boot receiver.
 - `Source/FilePick.*`: Android file pickers return `content://` addresses; this turns them into files so the rest of the code is the same.
-- IR and Room tabs are hidden on Android (`kMobile` in `MainComponent.cpp`): Android does not let an app run convolution on other apps' audio.
+- The IR tab is hidden on Android (`kMobile` in `MainComponent.cpp`). **Room on Android:** `android/java/RoomCapture` captures other apps (AudioPlaybackCapture, consent in `CaptureConsentActivity`), calls `Source/RoomEngine` (same EQ biquads and room IRs as on Windows, via `room::buildIr`) through JNI and plays the result; `EqService` mutes the original player sessions. Test the engine on a PC with `MadCatOTR --room-selftest`.
 - **Build:** JUCE's CMake does not do Android, so CI runs `tools/make_jucer.py` (builds `android/MadCatOTR.jucer` from `CMakeLists.txt`: version, sources, resources), `Projucer --resave` and Gradle. Nothing to keep in sync by hand.
 - **See the phone layout on the PC:** `cmake -B build-mobile -DMADCAT_PREVIEW_MOBILE=ON` (Linux or Windows).
 - **Signing:** the APK is signed with the project key from the GitHub secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASS` (alias `madcatotr`). Keep that key: without it Android won't update the app in place. Without the secrets, CI makes an `-android-teste.apk` that does not go into the Release.
@@ -110,6 +110,8 @@ The first two run on GitHub on every push.
 1. Change `project(MadCatOTR VERSION x.y.z)` in `CMakeLists.txt`.
 2. Commit and push to `main`.
 3. If there is no Release `v<version>` yet, GitHub Actions builds both apps, produces `MadCatOTR-x.y.z-setup.exe`, `MadCatOTR-x.y.z-portatil.zip` and `MadCatOTR-x.y.z-android.apk`, publishes the Release and creates the tag (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
+
+After publishing, the previous Releases (and their tags) are deleted, so only the current version is listed.
 
 Without a tag, every push also produces the files: they are in the run, *Actions* tab, under *Artifacts*.
 

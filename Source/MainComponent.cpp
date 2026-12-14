@@ -4,11 +4,12 @@
 #include "I18n.h"
 #include "IrStore.h"
 #include "FilePick.h"
+#include "RoomEngine.h"
 
 namespace
 {
-    // Celular: o Android não deixa um app aplicar convolução no áudio dos outros apps, então as abas IR e
-    // Sala ficam só no Windows (ver AndroidEq.h). MADCAT_PREVIEW_MOBILE=1 mostra a tela do celular no PC.
+    // Celular: sem aba IR (o Android não deixa aplicar convolução direto no áudio dos outros apps); a Sala usa a
+    // captura do áudio e o motor próprio (RoomEngine). MADCAT_PREVIEW_MOBILE=1 mostra a tela do celular no PC.
    #if JUCE_ANDROID || MADCAT_PREVIEW_MOBILE
     constexpr bool kMobile = true;
    #else
@@ -333,10 +334,7 @@ MainComponent::MainComponent()
     tabPresets.onClick = [this] { setTab ("presets"); };
     addChildComponent (tabPresets);
     if (kMobile)
-    {
         tabIr.setVisible (false);
-        tabRoom.setVisible (false);
-    }
 
     // bandas
     bands.setPreset (&state.work);
@@ -489,11 +487,17 @@ MainComponent::MainComponent()
     applyPending = true;
 
     setSize (1080, 860);
+   #if JUCE_ANDROID
+    glContext.attachTo (*this);   // desenho pela GPU: no celular o desenho por software deixava a tela pesada
+   #endif
     startTimer (20);
 }
 
 MainComponent::~MainComponent()
 {
+   #if JUCE_ANDROID
+    glContext.detach();
+   #endif
     stopTimer();
     calc.stop();
     saveNow();
@@ -734,7 +738,7 @@ void MainComponent::refreshPreamp()
 
 void MainComponent::setTab (const juce::String& t)
 {
-    state.tab = (t == "auto" || t == "easy" || (! kMobile && (t == "ir" || t == "room")) || (compact && t == "presets")) ? t : "bands";
+    state.tab = (t == "auto" || t == "easy" || t == "room" || (! kMobile && t == "ir") || (compact && t == "presets")) ? t : "bands";
     tabPresets.setToggleState (state.tab == "presets", juce::dontSendNotification);
     tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
     tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
@@ -968,7 +972,7 @@ void MainComponent::refreshEasyInfo()
 
 void MainComponent::loadTargetFile()
 {
-    chooser = std::make_unique<juce::FileChooser> (u8 ("Target (.txt / .csv)"), juce::File(), "*.txt;*.csv");
+    chooser = std::make_unique<juce::FileChooser> (u8 ("Target (.txt / .csv)"), juce::File(), filepick::openFilter ("*.txt;*.csv"));
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
     {
@@ -988,7 +992,7 @@ void MainComponent::loadTargetFile()
 
 void MainComponent::loadFr()
 {
-    chooser = std::make_unique<juce::FileChooser> (u8 ("FR do fone"), juce::File(), "*.txt;*.csv");
+    chooser = std::make_unique<juce::FileChooser> (u8 ("FR do fone"), juce::File(), filepick::openFilter ("*.txt;*.csv"));
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::canSelectMultipleItems,
                           [this] (const juce::FileChooser& fc)
@@ -1088,11 +1092,26 @@ void MainComponent::addIr()
 
 void MainComponent::applyToApo()
 {
-   #if JUCE_ANDROID
-    // Android: o EQ global (DynamicsProcessing) recebe a curva da tela já amostrada; sem IRs nem sala.
-    androideq::apply (state.eqOn, state.work, anchorMatchDb());
-    refreshAndroidUi();
-    return;
+   #if JUCE_ANDROID || MADCAT_PREVIEW_MOBILE
+    // Android: o EQ global (DynamicsProcessing) recebe a curva da tela já amostrada. Com uma sala escolhida, o
+    // áudio dos apps que permitem captura passa pelo motor próprio (RoomEngine): EQ + sala, A/B nivelado.
+    {
+        RoomEngine::Settings rs;
+        rs.eqOn = state.eqOn;
+        rs.preset = state.work;
+        rs.extraDb = anchorMatchDb();
+        rs.roomId = state.roomId;
+        rs.amount = state.roomAmount;
+        rs.roomOn = state.roomOn;
+        juce::String roomErr;
+        const double headroom = state.roomId.isNotEmpty() ? RoomEngine::get().configure (rs, roomErr) : 0.0;
+        androideq::apply (state.eqOn, state.work, anchorMatchDb() - headroom);
+        const bool wantRoom = state.eqOn && state.roomId.isNotEmpty();
+        if (wantRoom != roomRequested) { roomRequested = wantRoom; androideq::setRoom (wantRoom); }
+        refreshRoomInfo (headroom, roomErr);
+        refreshAndroidUi();
+        return;
+    }
    #endif
     const auto& s = apo.status();
     if (! s.installed || ! s.writable || ! s.includePresent) return;
@@ -1134,6 +1153,21 @@ void MainComponent::applyToApo()
 void MainComponent::refreshRoomInfo (double headroomDb, const juce::String& err)
 {
     if (err.isNotEmpty()) { roomPanel.setInfo (err); return; }
+    if (kMobile)
+    {
+        juce::String t;
+        if (state.roomId.isEmpty())
+            t = u8 ("Escolha uma sala para ouvir o fone como caixas de som. O app pede para capturar o áudio dos outros apps e toca de novo com a sala.");
+        else if (! state.eqOn)
+            t = u8 ("EQ desligado: a sala também fica desligada.");
+        else if (! droidStatus.room)
+            t = u8 ("Aguardando a autorização de captura do Android. Se você recusou, escolha a sala de novo.");
+        else
+            t = (state.roomOn ? u8 ("Ouvindo B: com sala.") : u8 ("Ouvindo A: sem sala."))
+                + u8 (" Spotify e Chrome não deixam capturar: neles fica só o EQ. Vídeos podem atrasar um pouco.");
+        roomPanel.setInfo (t);
+        return;
+    }
     if (state.roomId.isEmpty()) { roomPanel.setInfo ({}); return; }
     juce::String t = state.roomOn ? u8 ("Ouvindo B: com sala.") : u8 ("Ouvindo A: sem sala.");
     if (headroomDb > 0.05)
@@ -1144,7 +1178,9 @@ void MainComponent::refreshRoomInfo (double headroomDb, const juce::String& err)
 
 void MainComponent::refreshAndroidUi()
 {
+    const bool roomBefore = droidStatus.room;
     droidStatus = androideq::status();
+    if (droidStatus.room != roomBefore) refreshRoomInfo (0, {});
     const auto& s = droidStatus;
     juce::String text, tip;
     bool ok = false;
@@ -1158,7 +1194,8 @@ void MainComponent::refreshAndroidUi()
     else
     {
         ok = true;
-        text = s.global ? u8 ("EQ global: todos os apps")
+        text = s.room ? u8 ("EQ + sala: ") + juce::String (s.sessions) + (s.sessions == 1 ? u8 (" app") : u8 (" apps"))
+             : s.global ? u8 ("EQ global: todos os apps")
                         : u8 ("EQ global: ") + juce::String (s.sessions) + (s.sessions == 1 ? u8 (" app") : u8 (" apps"));
     }
     if (s.error.isNotEmpty()) text << " (!)";
@@ -1511,7 +1548,7 @@ void MainComponent::deletePreset (const juce::String& id)
 
 void MainComponent::importFiles()
 {
-    chooser = std::make_unique<juce::FileChooser> (u8 ("Importar presets (.txt)"), juce::File(), "*.txt");
+    chooser = std::make_unique<juce::FileChooser> (u8 ("Importar presets (.txt)"), juce::File(), filepick::openFilter ("*.txt"));
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::canSelectMultipleItems,
                           [this] (const juce::FileChooser& fc)
@@ -1916,10 +1953,23 @@ void MainComponent::paint (juce::Graphics& g)
 
     if (catMask.isValid())
     {
-        auto area = getLocalBounds().toFloat().reduced (getWidth() * 0.1f, getHeight() * 0.1f);
-        auto t = juce::RectanglePlacement (juce::RectanglePlacement::centred).getTransformToFit (catMask.getBounds().toFloat(), area);
-        g.setColour (p.fg.withAlpha (lnf.isDark() ? 0.07f : 0.08f));
-        g.drawImageTransformed (catMask, t, true);
+        // o gato de fundo é montado uma vez por tamanho/tema (desenhar a imagem escalada a cada repaint pesava no celular)
+        const auto colour = p.fg.withAlpha (lnf.isDark() ? 0.07f : 0.08f);
+        const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+        if (catCache.getWidth() != juce::roundToInt (getWidth() * scale) || catCache.getHeight() != juce::roundToInt (getHeight() * scale)
+            || catCacheColour != colour)
+        {
+            catCache = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt (getWidth() * scale)),
+                                    juce::jmax (1, juce::roundToInt (getHeight() * scale)), true);
+            juce::Graphics cg (catCache);
+            cg.addTransform (juce::AffineTransform::scale (scale));
+            auto area = getLocalBounds().toFloat().reduced (getWidth() * 0.1f, getHeight() * 0.1f);
+            auto t = juce::RectanglePlacement (juce::RectanglePlacement::centred).getTransformToFit (catMask.getBounds().toFloat(), area);
+            cg.setColour (colour);
+            cg.drawImageTransformed (catMask, t, true);
+            catCacheColour = colour;
+        }
+        g.drawImage (catCache, getLocalBounds().toFloat());
     }
 
     g.setColour (p.fg);
@@ -2090,11 +2140,10 @@ void MainComponent::layoutCompact()
     all.removeFromTop (8);
     auto tabs = all.removeFromTop (34);
     {
-        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy };
+        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy, &tabRoom };
         const int gap = 4, tw = (tabs.getWidth() - gap * (shown.size() - 1)) / shown.size();
-        for (auto* t : shown) { t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (gap); }
+        for (auto* t : shown) { t->getProperties().set ("fontSize", 12.5f); t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (gap); }
         tabIr.setBounds ({});
-        tabRoom.setBounds ({});
     }
     all.removeFromTop (8);
 
@@ -2126,7 +2175,7 @@ void MainComponent::layoutCompact()
     autoPanel.setBounds (all);
     easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 250)));
     irPanel.setBounds ({});
-    roomPanel.setBounds ({});
+    roomPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 400)));
 
     // barra de baixo: os 4 botões dividem a largura; o aviso de clipping fica acima do gráfico
     {

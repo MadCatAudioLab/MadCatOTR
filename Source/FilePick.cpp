@@ -62,6 +62,16 @@ juce::File saveTarget (const juce::FileChooser& fc, const juce::String&) { retur
 bool commit (const juce::FileChooser&, const juce::File&) { return true; }
 #endif
 
+juce::String openFilter (const juce::String& desktopPatterns)
+{
+   #if JUCE_ANDROID
+    juce::ignoreUnused (desktopPatterns);
+    return {};
+   #else
+    return desktopPatterns;
+   #endif
+}
+
 juce::File result (const juce::FileChooser& fc)
 {
     const auto r = results (fc);

@@ -9,3 +9,4 @@ out/
 CMakeUserPresets.json
 android/Builds/
 android/MadCatOTR.jucer
+android/JuceLibraryCode/

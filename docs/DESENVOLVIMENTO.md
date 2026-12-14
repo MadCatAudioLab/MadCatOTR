@@ -68,7 +68,7 @@ layout de celular em uma coluna, `MainComponent::layoutCompact`). Só muda a pon
 
 - `Source/AndroidEq.*`: curva → faixas + chamadas JNI. `android/java/…`: serviço em primeiro plano, religar após reiniciar.
 - `Source/FilePick.*`: no Android o seletor devolve endereços `content://`; aqui eles viram arquivos e o resto do código não muda.
-- As abas IR e Sala ficam escondidas no Android (`kMobile` em `MainComponent.cpp`): o Android não deixa um app aplicar convolução no áudio dos outros.
+- A aba IR fica escondida no Android (`kMobile` em `MainComponent.cpp`). **Sala no Android:** `android/java/RoomCapture` captura os outros apps (AudioPlaybackCapture, autorização em `CaptureConsentActivity`), chama o `Source/RoomEngine` (os mesmos biquads e salas do Windows, via `room::buildIr`) por JNI e toca o resultado; o `EqService` silencia as sessões originais dos players. Teste o motor no PC com `MadCatOTR --room-selftest`.
 - **Compilar:** o CMake do JUCE não faz Android, então o CI roda `tools/make_jucer.py` (gera `android/MadCatOTR.jucer` a partir do `CMakeLists.txt`: versão, fontes, recursos), `Projucer --resave` e o Gradle. Nada para manter em dia à mão.
 - **Ver a tela do celular no PC:** `cmake -B build-mobile -DMADCAT_PREVIEW_MOBILE=ON` (Linux ou Windows).
 - **Assinatura:** o APK é assinado com a chave do projeto, dos segredos `ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASS` do GitHub (alias `madcatotr`). Guarde essa chave: sem ela o Android não atualiza o app por cima. Sem os segredos, o CI gera um `-android-teste.apk` que não vai para a Release.
@@ -110,6 +110,8 @@ Os dois primeiros rodam no GitHub a cada push.
 1. Mude `project(MadCatOTR VERSION x.y.z)` no `CMakeLists.txt`.
 2. Faça o commit e envie para a `main`.
 3. Se ainda não existe a Release `v<versão>`, o GitHub Actions compila os dois apps, gera `MadCatOTR-x.y.z-setup.exe`, `MadCatOTR-x.y.z-portatil.zip` e `MadCatOTR-x.y.z-android.apk` e publica a Release, criando a tag (marcada como pré-lançamento enquanto for fase de testes; tire a marcação no `build.yml` quando sair da fase de testes).
+
+Depois de publicar, as Releases anteriores (e as tags delas) são apagadas: fica só a versão atual.
 
 Sem tag, cada push também gera os arquivos: eles ficam na execução, aba *Actions*, em *Artifacts*.
 

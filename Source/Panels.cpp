@@ -651,9 +651,19 @@ void RoomPanel::resized()
 {
     auto a = getLocalBounds().reduced (12, 8);
     a.removeFromTop (26);
-    auto left = a.removeFromLeft (a.getWidth() / 2 - 8);
-    a.removeFromLeft (16);
-    auto right = a;
+    juce::Rectangle<int> left, right;
+    if (a.getWidth() < 560)   // celular: sala em cima, A/B e textos embaixo
+    {
+        left = a.removeFromTop (14 + 30 + 6 + 20 + 8 + 14 + 30);
+        a.removeFromTop (10);
+        right = a;
+    }
+    else
+    {
+        left = a.removeFromLeft (a.getWidth() / 2 - 8);
+        a.removeFromLeft (16);
+        right = a;
+    }
 
     caps[0]->setBounds (left.removeFromTop (14));
     rooms.setBounds (left.removeFromTop (30));
@@ -668,7 +678,7 @@ void RoomPanel::resized()
     caps[2]->setBounds (right.removeFromTop (14));
     ab.setBounds (right.removeFromTop (30));
     right.removeFromTop (6);
-    info.setBounds (right.removeFromTop (36));
+    info.setBounds (right.removeFromTop (right.getWidth() < 520 ? 64 : 36));
     right.removeFromTop (6);
     credits.setBounds (right);
 }

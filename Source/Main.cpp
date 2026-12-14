@@ -4,6 +4,7 @@
 #include "ApoBridge.h"
 #include "I18n.h"
 #include "PresetStore.h"
+#include "RoomEngine.h"
 
 #ifndef MADCAT_PREVIEW_MOBILE
  #define MADCAT_PREVIEW_MOBILE 0
@@ -31,6 +32,41 @@ public:
             juce::String err;
             const bool ok = apo.ensureInclude (err) && apo.disableOthers (err);
             setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+        if (commandLine.contains ("--room-selftest"))
+        {
+            // Teste do motor do Android no PC: ruído rosa-ish em A e em B, nível de saída por canal.
+            auto run = [] (bool roomOn)
+            {
+                RoomEngine::Settings s;
+                s.preset.bands = { { eq::Type::PK, 1000.0, 6.0, 1.0, true } };
+                s.preset.preamp = -6.0;
+                s.roomId = "B";
+                s.amount = 1.0;
+                s.roomOn = roomOn;
+                juce::String err;
+                const double h = RoomEngine::get().configure (s, err);
+                juce::Thread::sleep (800);   // a convolução carrega numa thread própria
+                juce::Random rnd (1);
+                std::vector<float> buf (2 * 48000);
+                double sum[2] {}, peak = 0;
+                for (int pass = 0; pass < 3; ++pass)
+                {
+                    for (auto& v : buf) v = rnd.nextFloat() * 0.5f - 0.25f;
+                    for (int off = 0; off < 48000; off += 960) RoomEngine::get().process (buf.data() + off * 2, 960);
+                    if (pass == 2)
+                        for (int i = 0; i < 48000; ++i)
+                            for (int c = 0; c < 2; ++c) { sum[c] += buf[(size_t) (i * 2 + c)] * buf[(size_t) (i * 2 + c)]; peak = juce::jmax (peak, (double) std::abs (buf[(size_t) (i * 2 + c)])); }
+                }
+                std::printf ("room %s: headroom %.1f dB, rms L %.2f dB R %.2f dB, peak %.3f %s\n", roomOn ? "B" : "A", h,
+                             10 * std::log10 (sum[0] / 48000), 10 * std::log10 (sum[1] / 48000), peak, err.toRawUTF8());
+            };
+            run (false);
+            run (true);
+            run (false);
+            setApplicationReturnValue (0);
             quit();
             return;
         }

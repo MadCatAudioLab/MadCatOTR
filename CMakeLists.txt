@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MadCatOTR VERSION 0.3.0 LANGUAGES C CXX)
+project(MadCatOTR VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,7 +66,8 @@ target_sources(MadCatOTR PRIVATE
     Source/RoomSim.cpp
     Source/Updater.cpp
     Source/AndroidEq.cpp
-    Source/FilePick.cpp)
+    Source/FilePick.cpp
+    Source/RoomEngine.cpp)
 
 # Mostra no PC a tela do celular (layout estreito, sem as abas IR e Sala), para testar o visual do Android.
 option(MADCAT_PREVIEW_MOBILE "Layout do celular no PC" OFF)

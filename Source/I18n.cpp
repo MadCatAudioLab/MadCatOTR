@@ -12,6 +12,11 @@ namespace
     {
         static const std::unordered_map<std::string, std::string> d = {
         { " (você tem a ", " (you have " },
+        { "Escolha uma sala para ouvir o fone como caixas de som. O app pede para capturar o áudio dos outros apps e toca de novo com a sala.", "Pick a room to hear your headphones as speakers. The app asks to capture the other apps' audio and plays it again with the room." },
+        { "EQ desligado: a sala também fica desligada.", "EQ off: the room is off too." },
+        { "Aguardando a autorização de captura do Android. Se você recusou, escolha a sala de novo.", "Waiting for Android's capture permission. If you declined, pick the room again." },
+        { " Spotify e Chrome não deixam capturar: neles fica só o EQ. Vídeos podem atrasar um pouco.", " Spotify and Chrome don't allow capture: they get only the EQ. Videos may lag a little." },
+        { "EQ + sala: ", "EQ + room: " },
         { "EQ global: desligado", "Global EQ: off" },
         { "EQ global: iniciando…", "Global EQ: starting…" },
         { "EQ global: todos os apps", "Global EQ: all apps" },
