@@ -150,6 +150,16 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
           xvfb-run -a JUCE/build/extras/Projucer/Projucer_artefacts/Release/Projucer --resave android/MadCatOTR.jucer
+          # A tela inicial tem de ser a do JUCE (o Projucer completa o primeiro <activity> como a principal).
+          python3 - <<'PY'
+          import re, sys
+          m = open("android/Builds/Android/app/src/main/AndroidManifest.xml").read()
+          acts = re.findall(r"<activity\b.*?</activity>|<activity\b[^>]*/>", m, re.S)
+          main = [a for a in acts if "category.LAUNCHER" in a]
+          if len(main) != 1 or "com.rmsl.juce.JuceActivity" not in main[0]:
+              sys.exit("AndroidManifest: a tela inicial não é com.rmsl.juce.JuceActivity")
+          print("Manifest OK: tela inicial = JuceActivity")
+          PY
 
       - name: Compilar o APK (Gradle)
         working-directory: android/Builds/Android
