@@ -17,68 +17,6 @@ public final class MadCatEq
     private MadCatEq() {}
 
     // Contexto do app sem precisar recebê-lo do C++ (o JUCE não expõe o dele nos headers públicos).
-    // Relatório de falha: se o app fechar sozinho, guarda o motivo para mostrar na próxima abertura.
-    private static volatile boolean crashLogInstalled = false;
-
-    static void installCrashLog (final Context c)
-    {
-        if (crashLogInstalled || c == null) return;
-        crashLogInstalled = true;
-        final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
-        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
-        Thread.setDefaultUncaughtExceptionHandler ((t, e) ->
-        {
-            try
-            {
-                final java.io.StringWriter w = new java.io.StringWriter();
-                e.printStackTrace (new java.io.PrintWriter (w));
-                String s = "Java [" + t.getName() + "] " + w;
-                if (s.length() > 2500) s = s.substring (0, 2500);
-                prefs (app).edit().putString ("crash", s).commit();
-            }
-            catch (Throwable ignored) {}
-            if (prev != null) prev.uncaughtException (t, e);
-        });
-    }
-
-    // Devolve (e apaga) o relatório da última falha: exceção Java guardada acima ou falha nativa (Android 11+).
-    public static String takeCrashReport()
-    {
-        final Context c = app();
-        if (c == null) return "";
-        installCrashLog (c);
-        final SharedPreferences p = prefs (c);
-        String report = p.getString ("crash", "");
-        if (Build.VERSION.SDK_INT >= 30)
-        {
-            try
-            {
-                final android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService (Context.ACTIVITY_SERVICE);
-                final long seen = p.getLong ("crashSeen", 0);
-                long newest = seen;
-                for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons (null, 0, 5))
-                {
-                    if (x.getTimestamp() <= seen) continue;
-                    newest = Math.max (newest, x.getTimestamp());
-                    final int r = x.getReason();
-                    if (r == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
-                        || r == android.app.ApplicationExitInfo.REASON_ANR
-                        || (r == android.app.ApplicationExitInfo.REASON_CRASH && report.isEmpty()))
-                    {
-                        if (! report.isEmpty()) report += "\n\n";
-                        report += (r == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ? "Native" : r == android.app.ApplicationExitInfo.REASON_ANR ? "ANR" : "Crash")
-                                + ": " + x.getDescription() + " (Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + ")";
-                    }
-                }
-                if (newest == seen && seen == 0) newest = System.currentTimeMillis();
-                p.edit().putLong ("crashSeen", newest).apply();
-            }
-            catch (Throwable ignored) {}
-        }
-        p.edit().remove ("crash").apply();
-        return report;
-    }
-
     static Context app()
     {
         try
@@ -100,26 +38,73 @@ public final class MadCatEq
         if (c != null) setGlobalMode (c, global);
     }
 
-    // Liga ou desliga a sala nos outros apps. Ligar pede as autorizações (tela do sistema) se a captura não está ativa.
-    // ask = false ao abrir o app: só guarda a escolha, sem abrir a autorização.
-    // asking evita abrir a autorização de novo enquanto ela ainda está na tela.
-    static volatile long askingSince = 0;
+    // ---- Arquivos escolhidos no seletor do Android (content://) ----
+    // Feito em Java com o ContentResolver: o caminho do JUCE (AndroidDocument) devolvia um documento vazio para
+    // alguns endereços e o app fechava (falha nativa) ao importar ou exportar.
 
-    public static void setRoom (boolean on, boolean ask)
+    // Copia o arquivo escolhido para destDir (com o nome original). Devolve o caminho copiado, ou "!" + erro.
+    public static String copyFromUri (String uriString, String destDir)
     {
         final Context c = app();
-        if (c == null) return;
-        prefs (c).edit().putBoolean ("room", on).apply();
-        final EqService s = EqService.instance;
-        final long now = android.os.SystemClock.elapsedRealtime();
-        if (ask && on && (s == null || ! s.roomActive()) && prefs (c).getBoolean ("on", false)
-             && (askingSince == 0 || now - askingSince > 60000))
+        if (c == null) return "!no context";
+        try
         {
-            askingSince = now;
-            final Intent i = new Intent (c, CaptureConsentActivity.class).addFlags (Intent.FLAG_ACTIVITY_NEW_TASK);
-            c.startActivity (i);
+            final android.net.Uri uri = android.net.Uri.parse (uriString);
+            String name = null;
+            try (android.database.Cursor cur = c.getContentResolver().query (uri,
+                     new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null))
+            {
+                if (cur != null && cur.moveToFirst() && ! cur.isNull (0)) name = cur.getString (0);
+            }
+            catch (Exception ignored) {}
+            if (name == null || name.isEmpty()) name = uri.getLastPathSegment();
+            if (name == null || name.isEmpty()) name = "arquivo";
+            name = name.replaceAll ("[\\\\/:*?\"<>|]", "_");
+            final java.io.File dir = new java.io.File (destDir);
+            dir.mkdirs();
+            final java.io.File out = new java.io.File (dir, name);
+            try (java.io.InputStream in = c.getContentResolver().openInputStream (uri);
+                 java.io.OutputStream os = new java.io.FileOutputStream (out))
+            {
+                if (in == null) return "!openInputStream null";
+                final byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read (buf)) > 0) os.write (buf, 0, n);
+            }
+            return out.getAbsolutePath();
         }
-        sync (c);
+        catch (Throwable t) { return "!" + t; }
+    }
+
+    // Nome que o usuário deu ao arquivo na tela de salvar ("" se não deu para ler).
+    public static String displayName (String uriString)
+    {
+        final Context c = app();
+        if (c == null) return "";
+        try (android.database.Cursor cur = c.getContentResolver().query (android.net.Uri.parse (uriString),
+                 new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null))
+        {
+            if (cur != null && cur.moveToFirst() && ! cur.isNull (0)) return cur.getString (0);
+        }
+        catch (Throwable ignored) {}
+        return "";
+    }
+
+    // Grava o arquivo local srcPath no destino escolhido na tela de salvar. Devolve "" ou o erro.
+    public static String copyToUri (String srcPath, String uriString)
+    {
+        final Context c = app();
+        if (c == null) return "no context";
+        try (java.io.InputStream in = new java.io.FileInputStream (srcPath);
+             java.io.OutputStream os = c.getContentResolver().openOutputStream (android.net.Uri.parse (uriString), "wt"))
+        {
+            if (os == null) return "openOutputStream null";
+            final byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read (buf)) > 0) os.write (buf, 0, n);
+            return "";
+        }
+        catch (Throwable t) { return t.toString(); }
     }
 
     public static String status()
@@ -163,16 +148,13 @@ public final class MadCatEq
         final EqService s = EqService.instance;
         final boolean running = s != null;
         return (running ? "1" : "0") + ";" + (running ? s.sessionCount() : 0) + ";"
-             + (globalMode (ctx) ? "1" : "0") + ";" + (running && s.roomActive() ? "1" : "0") + ";"
-             + (running && ! s.lastError().isEmpty() ? s.lastError() : EqService.startError);
+             + (globalMode (ctx) ? "1" : "0") + ";" + (running ? s.lastError() : EqService.startError);
     }
 
     // Liga ou desliga o serviço conforme o estado guardado; com ele ligado, só manda reler o EQ.
     static void sync (Context ctx)
     {
         final boolean on = prefs (ctx).getBoolean ("on", false);
-        final EqService running = EqService.instance;
-        if (on && running != null) { running.update(); return; }   // já ligado: só reaplica (rápido, ao arrastar)
         final Intent i = new Intent (ctx, EqService.class);
         try
         {

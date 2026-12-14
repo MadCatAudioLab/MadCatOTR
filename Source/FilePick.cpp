@@ -1,7 +1,27 @@
 #include "FilePick.h"
+#include "AndroidEq.h"
+#include "I18n.h"
 
 namespace filepick
 {
+juce::String& errorText()
+{
+    static juce::String e;
+    return e;
+}
+
+std::function<void (const juce::String&)>& onError()
+{
+    static std::function<void (const juce::String&)> f;
+    return f;
+}
+
+[[maybe_unused]] static void report (const juce::String& what, const juce::String& err)
+{
+    errorText() = err;
+    if (onError()) onError() (what + " (" + err + ")");
+}
+
 #if JUCE_ANDROID
 static juce::File cacheDir()
 {
@@ -10,24 +30,19 @@ static juce::File cacheDir()
     return d;
 }
 
+// Endereço content:// exatamente como o Android devolveu (o JUCE guarda o texto sem mexer na codificação).
+static juce::String uriOf (const juce::URL& url) { return url.toString (true); }
+
 juce::Array<juce::File> results (const juce::FileChooser& fc)
 {
     juce::Array<juce::File> out;
+    errorText().clear();
     for (auto& url : fc.getURLResults())
     {
         if (url.isLocalFile()) { out.add (url.getLocalFile()); continue; }
-        const auto doc = juce::AndroidDocument::fromDocument (url);
-        auto name = juce::File::createLegalFileName (doc.getInfo().getName());
-        if (name.isEmpty()) name = "file";
-        auto in = doc.createInputStream();
-        if (in == nullptr) continue;
-        auto f = cacheDir().getChildFile (name);
-        f.deleteFile();
-        juce::FileOutputStream os (f);
-        if (os.failedToOpen()) continue;
-        os.writeFromInputStream (*in, -1);
-        os.flush();
-        out.add (f);
+        const auto r = androideq::copyFromUri (uriOf (url), cacheDir());
+        if (r.isEmpty() || r.startsWith ("!")) { report (u8 ("Não foi possível abrir o arquivo"), r.substring (1)); continue; }
+        out.add (juce::File (r));
     }
     return out;
 }
@@ -37,7 +52,7 @@ juce::File saveTarget (const juce::FileChooser& fc, const juce::String& suggeste
     if (fc.getURLResults().isEmpty()) return {};
     const auto url = fc.getURLResults()[0];
     if (url.isLocalFile()) return url.getLocalFile();
-    auto name = juce::AndroidDocument::fromDocument (url).getInfo().getName();
+    auto name = androideq::displayName (uriOf (url));
     if (name.isEmpty()) name = suggestedName;
     auto f = cacheDir().getChildFile (juce::File::createLegalFileName (name));
     f.deleteFile();
@@ -46,14 +61,12 @@ juce::File saveTarget (const juce::FileChooser& fc, const juce::String& suggeste
 
 bool commit (const juce::FileChooser& fc, const juce::File& written)
 {
+    errorText().clear();
     if (fc.getURLResults().isEmpty()) return false;
     const auto url = fc.getURLResults()[0];
     if (url.isLocalFile()) return true;
-    auto out = juce::AndroidDocument::fromDocument (url).createOutputStream();
-    juce::FileInputStream in (written);
-    if (out == nullptr || in.failedToOpen()) return false;
-    out->writeFromInputStream (in, -1);
-    out->flush();
+    const auto err = androideq::copyToUri (written, uriOf (url));
+    if (err.isNotEmpty()) { report (u8 ("Não foi possível salvar o arquivo"), err); return false; }
     return true;
 }
 #else

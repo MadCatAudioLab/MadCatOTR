@@ -18,7 +18,6 @@ namespace androideq
         bool running = false;     // serviço ligado
         int sessions = 0;         // sessões de áudio com o EQ aplicado
         bool global = false;      // modo global (sessão 0)
-        bool room = false;        // sala ligada: capturando o áudio dos outros apps (RoomCapture)
         juce::String error;
     };
 
@@ -29,10 +28,10 @@ namespace androideq
     void apply (bool on, const eq::Preset& p, double extraPreampDb);
     Status status();
     void setGlobalMode (bool global);
-    // Sala nos outros apps (captura). Ligar abre as autorizações do Android se precisar.
-    // ask = pode abrir a autorização de captura (só quando o usuário escolhe a sala, nunca ao abrir o app).
-    void setRoom (bool on, bool ask);
 
-    // Motivo da última vez que o app fechou sozinho (vazio se não houve falha). Lido uma vez e apagado.
-    juce::String takeCrashReport();
+    // Arquivos do seletor (content://), via ContentResolver no Java.
+    // copyFromUri: caminho do arquivo copiado para destDir, ou "!" + erro. copyToUri: "" ou o erro.
+    juce::String copyFromUri (const juce::String& uri, const juce::File& destDir);
+    juce::String displayName (const juce::String& uri);
+    juce::String copyToUri (const juce::File& src, const juce::String& uri);
 }

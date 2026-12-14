@@ -18,29 +18,16 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
-import android.media.projection.MediaProjection;
-import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.IBinder;
 
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
-public class EqService extends Service
+public class EqService extends Service implements SharedPreferences.OnSharedPreferenceChangeListener
 {
     static volatile EqService instance;
     static volatile String startError = "";
-    static final String EXTRA_PROJECTION_RESULT = "projection_result", EXTRA_PROJECTION_DATA = "projection_data";
-
-    // Apps que não deixam capturar o áudio: com a sala ligada, eles continuam só com o EQ (sem silenciar o original).
-    private static final Set<String> NO_CAPTURE = new HashSet<> (Arrays.asList (
-        "com.spotify.music", "com.spotify.lite", "com.android.chrome", "com.chrome.beta", "com.chrome.dev"));
-
-    private final Map<Integer, String> packages = new HashMap<>();
-    private RoomCapture capture;
 
     private static final String CHANNEL = "madcatotr_eq";
     private static final int NOTIFICATION_ID = 1;
@@ -55,30 +42,19 @@ public class EqService extends Service
         {
             final int id = i.getIntExtra (AudioEffect.EXTRA_AUDIO_SESSION, -1);
             if (id <= 0) return;   // 0 só no modo global
-            final String pkg = i.getStringExtra (AudioEffect.EXTRA_PACKAGE_NAME);
-            if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals (i.getAction()))
-            {
-                synchronized (EqService.this) { if (pkg != null) packages.put (id, pkg); }
-                attach (id);
-            }
-            else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals (i.getAction()))
-            {
-                detach (id);
-                synchronized (EqService.this) { packages.remove (id); }
-            }
+            if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals (i.getAction())) attach (id);
+            else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals (i.getAction())) detach (id);
         }
     };
 
     synchronized int sessionCount() { return effects.size(); }
-    synchronized String lastError() { return capture != null && ! capture.error.isEmpty() ? "room: " + capture.error : error; }
-    synchronized boolean roomActive() { return capture != null && capture.isRunning(); }
+    synchronized String lastError() { return error; }
 
     @Override public IBinder onBind (Intent i) { return null; }
 
     @Override public void onCreate()
     {
         super.onCreate();
-        MadCatEq.installCrashLog (this);
         instance = this;
         goForeground();
 
@@ -88,62 +64,20 @@ public class EqService extends Service
         if (Build.VERSION.SDK_INT >= 33) registerReceiver (sessions, f, Context.RECEIVER_EXPORTED);
         else registerReceiver (sessions, f);
 
+        MadCatEq.prefs (this).registerOnSharedPreferenceChangeListener (this);
         refresh();
     }
 
     @Override public int onStartCommand (Intent i, int flags, int startId)
     {
-        if (i != null && i.hasExtra (EXTRA_PROJECTION_DATA)) startRoom (i);
-        else goForeground();
+        goForeground();
         refresh();
         return START_STICKY;
     }
 
-    // Autorização de captura recebida (CaptureConsentActivity): liga a sala.
-    private void startRoom (Intent i)
-    {
-        synchronized (this)
-        {
-            if (capture != null) { capture.stop(); capture = null; }
-        }
-        try
-        {
-            capturing = true;
-            goForeground();   // no Android 14 o serviço tem de estar como "mediaProjection" antes de pegar a projeção
-            final MediaProjectionManager m = (MediaProjectionManager) getSystemService (Context.MEDIA_PROJECTION_SERVICE);
-            final Intent data = Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra (EXTRA_PROJECTION_DATA, Intent.class)
-                                                            : i.getParcelableExtra (EXTRA_PROJECTION_DATA);
-            final MediaProjection p = m.getMediaProjection (i.getIntExtra (EXTRA_PROJECTION_RESULT, 0), data);
-            p.registerCallback (new MediaProjection.Callback()
-            {
-                @Override public void onStop() { MadCatEq.prefs (EqService.this).edit().putBoolean ("room", false).apply(); stopRoom(); refresh(); }
-            }, null);
-            final RoomCapture c = new RoomCapture (p);
-            if (! c.start()) { error = "room: " + c.error; capturing = false; goForeground(); return; }
-            synchronized (this) { capture = c; }
-        }
-        catch (Exception e)
-        {
-            error = "room: " + e;
-            capturing = false;
-            goForeground();
-        }
-    }
-
-    private void stopRoom()
-    {
-        synchronized (this)
-        {
-            if (capture != null) { capture.stop(); capture = null; }
-        }
-        if (capturing) { capturing = false; goForeground(); }
-    }
-
-    private boolean capturing = false;
-
     @Override public void onDestroy()
     {
-        stopRoom();
+        MadCatEq.prefs (this).unregisterOnSharedPreferenceChangeListener (this);
         try { unregisterReceiver (sessions); } catch (Exception ignored) {}
         synchronized (this)
         {
@@ -154,24 +88,21 @@ public class EqService extends Service
         super.onDestroy();
     }
 
-    // Chamado pelo app a cada mudança do EQ (uma vez por mudança; antes as preferências disparavam 4 vezes).
-    void update() { refresh(); }
+    @Override public void onSharedPreferenceChanged (SharedPreferences p, String key) { refresh(); }
 
     // Relê o EQ e aplica em todas as sessões; liga ou desliga a sessão 0 conforme o modo.
     private synchronized void refresh()
     {
         final SharedPreferences p = MadCatEq.prefs (this);
         if (! p.getBoolean ("on", false)) { stopSelf(); return; }
-        if (! p.getBoolean ("room", false) && capture != null) stopRoom();
 
-        // com a sala, a sessão 0 (mistura) ficaria com o nosso próprio som: o modo global fica de fora
-        final boolean global = p.getBoolean ("global", false) && capture == null;
+        final boolean global = p.getBoolean ("global", false);
         if (global && ! effects.containsKey (0)) attach (0);
         if (! global && effects.containsKey (0)) detach (0);
 
         error = "";
         for (Map.Entry<Integer, DynamicsProcessing> e : effects.entrySet())
-            configure (e.getValue(), e.getKey());
+            configure (e.getValue());
     }
 
     private synchronized void attach (int session)
@@ -184,8 +115,8 @@ public class EqService extends Service
                     DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
                     true, bands, false, 0, false, 0, false).build();
             final DynamicsProcessing dp = new DynamicsProcessing (PRIORITY, session, cfg);
+            configure (dp);
             effects.put (session, dp);
-            configure (dp, session);
         }
         catch (Exception e)
         {
@@ -205,20 +136,8 @@ public class EqService extends Service
     }
 
     // EQ do app: uma banda do pré-EQ do DynamicsProcessing para cada faixa de frequência, mais o preamp.
-    private void configure (DynamicsProcessing dp, int session)
+    private void configure (DynamicsProcessing dp)
     {
-        // sala ligada: o som deste player já sai processado pela captura, então o original é silenciado
-        final String pkg = packages.get (session);
-        if (capture != null && session != 0 && (pkg == null || ! NO_CAPTURE.contains (pkg)))
-        {
-            try
-            {
-                dp.setInputGainAllChannelsTo (-150f);
-                dp.setEnabled (true);
-            }
-            catch (Exception e) { error = e.toString(); }
-            return;
-        }
         final SharedPreferences p = MadCatEq.prefs (this);
         final float[] freqs = MadCatEq.parse (p.getString ("freqs", ""));
         final float[] gains = MadCatEq.parse (p.getString ("gains", ""));
@@ -256,16 +175,13 @@ public class EqService extends Service
         final boolean pt = java.util.Locale.getDefault().getLanguage().equals ("pt");
         final Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder (this, CHANNEL) : new Notification.Builder (this);
         b.setContentTitle ("MadCatOTR")
-         .setContentText (capturing ? (pt ? "EQ e sala ligados" : "EQ and room on") : (pt ? "EQ ligado" : "EQ on"))
+         .setContentText (pt ? "EQ ligado" : "EQ on")
          .setSmallIcon (getApplicationInfo().icon)
          .setOngoing (true);
         if (pi != null) b.setContentIntent (pi);
 
         if (Build.VERSION.SDK_INT >= 34)
-            startForeground (NOTIFICATION_ID, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                                                           | (capturing ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
-        else if (Build.VERSION.SDK_INT >= 29 && capturing)
-            startForeground (NOTIFICATION_ID, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            startForeground (NOTIFICATION_ID, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else
             startForeground (NOTIFICATION_ID, b.build());
     }
