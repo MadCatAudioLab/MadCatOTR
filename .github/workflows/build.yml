@@ -211,3 +211,15 @@ jobs:
             n=$(basename "$f")
             if ! grep -qxF "$n" <<< "$have"; then gh release upload "$tag" "$f" --repo "$GITHUB_REPOSITORY"; fi
           done
+
+      - name: Apagar as Releases anteriores (fica só a atual)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | while read -r t; do
+            if [ "$t" != "v$V" ]; then
+              echo "Apagando $t"
+              gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            fi
+          done
