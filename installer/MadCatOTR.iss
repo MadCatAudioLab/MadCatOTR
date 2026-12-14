@@ -7,7 +7,7 @@
 ;   - na desinstalação, roda "MadCatOTR.exe --remove-apo-include" para tirar o app do config.txt do APO.
 
 #ifndef AppVersion
-  #define AppVersion "0.4.0"
+  #define AppVersion "0.4.1"
 #endif
 #ifndef ApoSetup
   #define ApoSetup "..\build\EqualizerAPO-x64-1.4.2.exe"

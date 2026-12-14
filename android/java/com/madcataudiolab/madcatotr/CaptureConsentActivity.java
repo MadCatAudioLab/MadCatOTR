@@ -28,13 +28,22 @@ public class CaptureConsentActivity extends Activity
     @Override public void onRequestPermissionsResult (int code, String[] perms, int[] results)
     {
         if (checkSelfPermission (Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) askProjection();
-        else fail ("RECORD_AUDIO");
+        else { fail ("RECORD_AUDIO"); backToApp(); finish(); }
     }
 
     private void askProjection()
     {
         final MediaProjectionManager m = (MediaProjectionManager) getSystemService (Context.MEDIA_PROJECTION_SERVICE);
-        startActivityForResult (m.createScreenCaptureIntent(), REQ_PROJECTION);
+        // Android 14+: pede direto "tela inteira". Assim o sistema não oferece "compartilhar um app",
+        // que abria o app escolhido e deixava o usuário fora do MadCatOTR (e a captura só de áudio precisa da tela toda).
+        Intent ask = null;
+        if (Build.VERSION.SDK_INT >= 34)
+        {
+            try { ask = m.createScreenCaptureIntent (android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()); }
+            catch (Throwable ignored) {}
+        }
+        if (ask == null) ask = m.createScreenCaptureIntent();
+        startActivityForResult (ask, REQ_PROJECTION);
     }
 
     @Override protected void onActivityResult (int code, int result, Intent data)
@@ -47,13 +56,26 @@ public class CaptureConsentActivity extends Activity
             if (Build.VERSION.SDK_INT >= 26) startForegroundService (i); else startService (i);
         }
         else fail ("consent");
+        backToApp();
         finish();
+    }
+
+    // Depois da autorização, volta para a tela do MadCatOTR (algumas versões do Android levam para outro app ou para a tela inicial).
+    private void backToApp()
+    {
+        try
+        {
+            final Intent open = getPackageManager().getLaunchIntentForPackage (getPackageName());
+            if (open != null)
+                startActivity (open.addFlags (Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        }
+        catch (Exception ignored) {}
     }
 
     private void fail (String what)
     {
         MadCatEq.prefs (this).edit().putBoolean ("room", false).apply();
         EqService.startError = "room: " + what;
-        finish();
+
     }
 }

@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** Equalizador nativo para **Windows** (áudio do sistema inteiro pelo [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)) e **Android** (todos os apps, pelo equalizador do próprio Android), com o Auto EQ, os targets e o visual do [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Versão inicial de testes (0.4.0).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
+> ⚠️ **Versão inicial de testes (0.4.1).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
 
 ## Instalar
 
@@ -26,7 +26,7 @@ Para desinstalar, use *Adicionar ou remover programas* do Windows: o app sai do 
 2. Abra o MadCatOTR. O EQ já está ligado: ele entra em cada player que se anuncia ao Android (Spotify, YouTube Music, Poweramp, Deezer…) e continua funcionando com o app fechado (notificação "EQ ligado"). Se algum app não pegar o EQ, toque no botão **EQ global** e ligue o **modo global**.
 3. Use um equalizador por vez: desligue o Wavelet e outros EQs para não somarem.
 
-**Salas no Android (experimental):** na aba **Sala**, escolha uma sala. O Android pede para permitir a gravação de áudio e "capturar o que toca no aparelho": o app captura o áudio dos outros apps, aplica as mesmas salas do Windows (e o seu EQ) e toca de novo, silenciando o original. Apps que bloqueiam a captura (Spotify, Chrome) ficam só com o EQ, e vídeos podem atrasar um pouco. Escolha "Sem sala" para parar a captura.
+**Salas no Android (experimental):** na aba **Sala**, escolha uma sala. O Android pede para permitir a gravação de áudio e "capturar o que toca no aparelho": o app captura o áudio dos outros apps, aplica as mesmas salas do Windows (e o seu EQ) e toca de novo, silenciando o original. Se o Android perguntar entre um app e a tela inteira, escolha **tela inteira**; o app volta sozinho. Apps que bloqueiam a captura (Spotify, Chrome) ficam só com o EQ, e vídeos podem atrasar um pouco. Escolha "Sem sala" para parar a captura.
 
 A aba IR é só do Windows. O resto (presets, FR, targets, Auto EQ, EasyEQ, importar/exportar) é igual ao Windows.
 
