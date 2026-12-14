@@ -20,4 +20,9 @@ namespace filepick
     juce::File saveTarget (const juce::FileChooser& fc, const juce::String& suggestedName);
     // Depois de gravar em saveTarget: no Android copia para o destino escolhido. No PC não faz nada.
     bool commit (const juce::FileChooser& fc, const juce::File& written);
+
+    // Motivo da última falha ao abrir (results) ou gravar (commit) no Android; vazio se deu certo.
+    juce::String& errorText();
+    // Chamado com uma mensagem pronta quando abrir ou salvar falha (o app mostra um aviso).
+    std::function<void (const juce::String&)>& onError();
 }

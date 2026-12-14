@@ -11,6 +11,8 @@ namespace
     const std::unordered_map<std::string, std::string>& dict()
     {
         static const std::unordered_map<std::string, std::string> d = {
+        { "Não foi possível abrir o arquivo", "Could not open the file" },
+        { "Não foi possível salvar o arquivo", "Could not save the file" },
         { "O MadCatOTR fechou sozinho", "MadCatOTR closed by itself" },
         { "Da última vez o app fechou sem querer. Copie o texto abaixo (ou tire um print) e mande para o desenvolvedor.", "Last time the app closed unexpectedly. Copy the text below (or take a screenshot) and send it to the developer." },
         { " (você tem a ", " (you have " },

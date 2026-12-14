@@ -1,5 +1,4 @@
 #include "AndroidEq.h"
-#include "RoomEngine.h"
 
 #include <cmath>
 
@@ -63,6 +62,51 @@ namespace
     }
 
     void clear (JNIEnv* env) { if (env->ExceptionCheck()) env->ExceptionClear(); }
+
+    // Chama um método estático String f(String...) do MadCatEq. Sem a classe ou com exceção: "!" + motivo.
+    juce::String callString (const char* method, const char* sig, std::initializer_list<juce::String> args)
+    {
+        auto* env = juce::getEnv();
+        auto cls = eqClass (env);
+        if (cls == nullptr) return "!MadCatEq.java";
+        auto m = env->GetStaticMethodID (cls, method, sig);
+        if (m == nullptr) { clear (env); return juce::String ("!") + method; }
+        std::vector<jvalue> jargs;
+        std::vector<jstring> refs;
+        for (auto& a : args)
+        {
+            refs.push_back (env->NewStringUTF (a.toRawUTF8()));
+            jvalue v; v.l = refs.back(); jargs.push_back (v);
+        }
+        auto js = (jstring) env->CallStaticObjectMethodA (cls, m, jargs.data());
+        juce::String out;
+        if (env->ExceptionCheck()) { env->ExceptionClear(); out = juce::String ("!exception in ") + method; }
+        else if (js != nullptr)
+        {
+            const char* utf = env->GetStringUTFChars (js, nullptr);
+            out = juce::String::fromUTF8 (utf);
+            env->ReleaseStringUTFChars (js, utf);
+        }
+        if (js != nullptr) env->DeleteLocalRef (js);
+        for (auto r : refs) env->DeleteLocalRef (r);
+        return out;
+    }
+}
+
+juce::String copyFromUri (const juce::String& uri, const juce::File& destDir)
+{
+    return callString ("copyFromUri", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", { uri, destDir.getFullPathName() });
+}
+
+juce::String displayName (const juce::String& uri)
+{
+    const auto r = callString ("displayName", "(Ljava/lang/String;)Ljava/lang/String;", { uri });
+    return r.startsWith ("!") ? juce::String() : r;
+}
+
+juce::String copyToUri (const juce::File& src, const juce::String& uri)
+{
+    return callString ("copyToUri", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", { src.getFullPathName(), uri });
 }
 
 bool supported() { return true; }
@@ -101,37 +145,8 @@ Status status()
     s.running = parts[0] == "1";
     s.sessions = parts[1].getIntValue();
     s.global = parts[2] == "1";
-    s.room = parts[3] == "1";
-    auto rest = str;
-    for (int i = 0; i < 4; ++i) rest = rest.fromFirstOccurrenceOf (";", false, false);
-    s.error = rest;
+    s.error = str.fromFirstOccurrenceOf (";", false, false).fromFirstOccurrenceOf (";", false, false).fromFirstOccurrenceOf (";", false, false);
     return s;
-}
-
-juce::String takeCrashReport()
-{
-    auto* env = juce::getEnv();
-    auto cls = eqClass (env);
-    if (cls == nullptr) return {};
-    static jmethodID m = env->GetStaticMethodID (cls, "takeCrashReport", "()Ljava/lang/String;");
-    auto js = (jstring) env->CallStaticObjectMethod (cls, m);
-    clear (env);
-    if (js == nullptr) return {};
-    const char* utf = env->GetStringUTFChars (js, nullptr);
-    auto str = juce::String::fromUTF8 (utf);
-    env->ReleaseStringUTFChars (js, utf);
-    env->DeleteLocalRef (js);
-    return str;
-}
-
-void setRoom (bool on, bool ask)
-{
-    auto* env = juce::getEnv();
-    auto cls = eqClass (env);
-    if (cls == nullptr) return;
-    static jmethodID m = env->GetStaticMethodID (cls, "setRoom", "(ZZ)V");
-    env->CallStaticVoidMethod (cls, m, (jboolean) on, (jboolean) ask);
-    clear (env);
 }
 
 void setGlobalMode (bool global)
@@ -143,24 +158,11 @@ void setGlobalMode (bool global)
     env->CallStaticVoidMethod (cls, m, (jboolean) global);
     clear (env);
 }
-} // namespace androideq
-
-// Chamado pela thread de captura (android/java/RoomCapture): processa o bloco no motor C++.
-extern "C" JNIEXPORT void JNICALL Java_com_madcataudiolab_madcatotr_RoomCapture_nativeProcess (JNIEnv* env, jclass, jfloatArray arr, jint frames)
-{
-    if (auto* p = (float*) env->GetPrimitiveArrayCritical (arr, nullptr))
-    {
-        RoomEngine::get().process (p, (int) frames);
-        env->ReleasePrimitiveArrayCritical (arr, p, 0);
-    }
-}
-
-namespace androideq
-{
 #else
+juce::String copyFromUri (const juce::String&, const juce::File&) { return "!android only"; }
+juce::String displayName (const juce::String&) { return {}; }
+juce::String copyToUri (const juce::File&, const juce::String&) { return "android only"; }
 bool supported() { return false; }
-void setRoom (bool, bool) {}
-juce::String takeCrashReport() { return {}; }
 void apply (bool, const eq::Preset&, double) {}
 Status status() { return {}; }
 void setGlobalMode (bool) {}
