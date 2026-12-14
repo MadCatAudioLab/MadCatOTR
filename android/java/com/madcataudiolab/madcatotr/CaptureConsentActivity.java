@@ -15,9 +15,35 @@ public class CaptureConsentActivity extends Activity
 {
     private static final int REQ_MIC = 1, REQ_PROJECTION = 2;
 
+    // sent = a tela do sistema já foi aberta. Se o Android recriar esta tela enquanto o usuário está no app
+    // escolhido (Spotify, YouTube...), não pergunta de novo: só espera a resposta, que chega quando ele volta.
+    private boolean sent = false, gotResult = false;
+
+    @Override protected void onSaveInstanceState (Bundle out)
+    {
+        super.onSaveInstanceState (out);
+        out.putBoolean ("sent", sent);
+    }
+
+    @Override protected void onResume()
+    {
+        super.onResume();
+        if (! sent) return;
+        // Voltou para cá sem resposta (o Android a perdeu): encerra sem pedir de novo.
+        getWindow().getDecorView().postDelayed (() ->
+        {
+            if (gotResult || isFinishing()) return;
+            fail ("consent lost");
+            MadCatEq.askingSince = 0;
+            backToApp();
+            finish();
+        }, 1500);
+    }
+
     @Override protected void onCreate (Bundle b)
     {
         super.onCreate (b);
+        if (b != null && b.getBoolean ("sent", false)) { sent = true; return; }
         if (checkSelfPermission (Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions (Build.VERSION.SDK_INT >= 33
                                     ? new String[] { Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS }
@@ -60,11 +86,13 @@ public class CaptureConsentActivity extends Activity
         // O usuário pode escolher "um app" ou "tela inteira": a captura de áudio funciona nos dois casos.
         // Escolher um app abre esse app; depois da autorização o MadCatOTR volta para a frente (backToApp).
         final Intent ask = m.createScreenCaptureIntent();
+        sent = true;
         startActivityForResult (ask, REQ_PROJECTION);
     }
 
     @Override protected void onActivityResult (int code, int result, Intent data)
     {
+        gotResult = true;
         if (code == REQ_PROJECTION && result == RESULT_OK && data != null)
         {
             final Intent i = new Intent (this, EqService.class)
