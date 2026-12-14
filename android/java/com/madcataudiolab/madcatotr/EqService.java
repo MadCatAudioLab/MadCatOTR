@@ -78,6 +78,7 @@ public class EqService extends Service
     @Override public void onCreate()
     {
         super.onCreate();
+        MadCatEq.installCrashLog (this);
         instance = this;
         goForeground();
 

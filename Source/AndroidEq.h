@@ -32,4 +32,7 @@ namespace androideq
     // Sala nos outros apps (captura). Ligar abre as autorizações do Android se precisar.
     // ask = pode abrir a autorização de captura (só quando o usuário escolhe a sala, nunca ao abrir o app).
     void setRoom (bool on, bool ask);
+
+    // Motivo da última vez que o app fechou sozinho (vazio se não houve falha). Lido uma vez e apagado.
+    juce::String takeCrashReport();
 }

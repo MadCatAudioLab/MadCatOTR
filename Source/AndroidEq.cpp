@@ -108,6 +108,22 @@ Status status()
     return s;
 }
 
+juce::String takeCrashReport()
+{
+    auto* env = juce::getEnv();
+    auto cls = eqClass (env);
+    if (cls == nullptr) return {};
+    static jmethodID m = env->GetStaticMethodID (cls, "takeCrashReport", "()Ljava/lang/String;");
+    auto js = (jstring) env->CallStaticObjectMethod (cls, m);
+    clear (env);
+    if (js == nullptr) return {};
+    const char* utf = env->GetStringUTFChars (js, nullptr);
+    auto str = juce::String::fromUTF8 (utf);
+    env->ReleaseStringUTFChars (js, utf);
+    env->DeleteLocalRef (js);
+    return str;
+}
+
 void setRoom (bool on, bool ask)
 {
     auto* env = juce::getEnv();
@@ -144,6 +160,7 @@ namespace androideq
 #else
 bool supported() { return false; }
 void setRoom (bool, bool) {}
+juce::String takeCrashReport() { return {}; }
 void apply (bool, const eq::Preset&, double) {}
 Status status() { return {}; }
 void setGlobalMode (bool) {}

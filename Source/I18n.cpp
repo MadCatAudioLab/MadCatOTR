@@ -11,6 +11,8 @@ namespace
     const std::unordered_map<std::string, std::string>& dict()
     {
         static const std::unordered_map<std::string, std::string> d = {
+        { "O MadCatOTR fechou sozinho", "MadCatOTR closed by itself" },
+        { "Da última vez o app fechou sem querer. Copie o texto abaixo (ou tire um print) e mande para o desenvolvedor.", "Last time the app closed unexpectedly. Copy the text below (or take a screenshot) and send it to the developer." },
         { " (você tem a ", " (you have " },
         { "Escolha uma sala para ouvir o fone como caixas de som. O app pede para capturar o áudio dos outros apps e toca de novo com a sala.", "Pick a room to hear your headphones as speakers. The app asks to capture the other apps' audio and plays it again with the room." },
         { "EQ desligado: a sala também fica desligada.", "EQ off: the room is off too." },

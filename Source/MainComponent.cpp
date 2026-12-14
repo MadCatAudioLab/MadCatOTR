@@ -1184,6 +1184,29 @@ void MainComponent::refreshRoomInfo (double headroomDb, const juce::String& err)
 
 void MainComponent::refreshAndroidUi()
 {
+    // Se o app fechou sozinho da última vez, mostra o motivo uma vez (texto copiável para mandar ao desenvolvedor).
+    static bool crashChecked = false;
+    if (! crashChecked)
+    {
+        crashChecked = true;
+        const auto report = androideq::takeCrashReport();
+        if (report.isNotEmpty())
+        {
+            auto* w = new juce::AlertWindow (u8 ("O MadCatOTR fechou sozinho"),
+                                             u8 ("Da última vez o app fechou sem querer. Copie o texto abaixo (ou tire um print) e mande para o desenvolvedor."),
+                                             juce::MessageBoxIconType::WarningIcon, this);
+            w->addTextEditor ("r", report);
+            if (auto* ed = w->getTextEditor ("r"))
+            {
+                ed->setMultiLine (true, true);
+                ed->setReadOnly (true);
+                ed->setSize (juce::jmin (getWidth() - 60, 560), 220);
+            }
+            w->addButton ("OK", 1);
+            w->enterModalState (true, nullptr, true);
+        }
+    }
+
     const bool roomBefore = droidStatus.room;
     droidStatus = androideq::status();
     if (droidStatus.room != roomBefore) refreshRoomInfo (0, {});

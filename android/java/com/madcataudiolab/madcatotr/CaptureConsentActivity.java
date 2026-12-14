@@ -41,11 +41,13 @@ public class CaptureConsentActivity extends Activity
             .setMessage (pt ? "O Android vai perguntar se você quer \"compartilhar a tela\". É a única forma que ele oferece "
                               + "para um app pegar o som dos outros apps.\n\nO MadCatOTR usa só o áudio: nenhuma imagem da tela "
                               + "é gravada nem enviada para lugar nenhum.\n\nEscolha um app ou a tela inteira e toque em Avançar. "
-                              + "Depois disso o MadCatOTR volta sozinho."
+                              + "Se o Android abrir outro app, volte ao MadCatOTR (pelos apps recentes ou pela notificação) "
+                              + "para terminar de ligar a sala."
                             : "Android will ask whether you want to \"share your screen\". It is the only way it offers "
                               + "for an app to get the sound of other apps.\n\nMadCatOTR only uses the audio: no screen image "
                               + "is recorded or sent anywhere.\n\nChoose an app or the entire screen and tap Next. "
-                              + "MadCatOTR then comes back by itself.")
+                              + "If Android opens another app, come back to MadCatOTR (from recent apps or the notification) "
+                              + "to finish turning the room on.")
             .setPositiveButton (pt ? "Continuar" : "Continue", (d, w) -> showSystemPrompt())
             .setNegativeButton (pt ? "Cancelar" : "Cancel", (d, w) -> { fail ("consent"); MadCatEq.askingSince = 0; backToApp(); finish(); })
             .setOnCancelListener (d -> { fail ("consent"); MadCatEq.askingSince = 0; backToApp(); finish(); })
