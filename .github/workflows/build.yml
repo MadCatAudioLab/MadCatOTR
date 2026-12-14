@@ -108,7 +108,7 @@ jobs:
 
       - name: Cache do JUCE e do Projucer
         id: juce
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: JUCE
           key: juce-9.0.7-projucer-${{ runner.os }}-1
@@ -123,27 +123,32 @@ jobs:
           cmake -S JUCE -B JUCE/build -DJUCE_BUILD_EXTRAS=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build JUCE/build --target Projucer --parallel
 
-      - name: Chave de assinatura
+      - name: Guardar o Projucer no cache (mesmo se o resto falhar)
+        if: steps.juce.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: JUCE
+          key: juce-9.0.7-projucer-${{ runner.os }}-1
+
+      - name: Projeto Android (Projucer) com a chave de assinatura
         id: key
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
+          KS_PASS=$(printf '%s' "$KS_PASS" | tr -d '\r\n')
           if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "args=--keystore $RUNNER_TEMP/release.jks --storepass $KS_PASS --alias madcatotr --keypass $KS_PASS" >> "$GITHUB_OUTPUT"
+            printf '%s' "$KS_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
+            keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" > /dev/null
+            python3 tools/make_jucer.py --juce "$PWD/JUCE" --keystore "$RUNNER_TEMP/release.jks" --storepass "$KS_PASS" --alias madcatotr --keypass "$KS_PASS"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Sem os segredos ANDROID_KEYSTORE_B64/ANDROID_KEYSTORE_PASS: APK assinado com chave de teste, fora da Release."
             keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storetype PKCS12 -alias test -keyalg RSA -validity 3650 \
-              -storepass android -keypass android -dname "CN=Test" >/dev/null
-            echo "args=--keystore $RUNNER_TEMP/test.jks --storepass android --alias test --keypass android" >> "$GITHUB_OUTPUT"
+              -storepass android -keypass android -dname "CN=Test" > /dev/null
+            python3 tools/make_jucer.py --juce "$PWD/JUCE" --keystore "$RUNNER_TEMP/test.jks" --storepass android --alias test --keypass android
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Projeto Android (Projucer)
-        run: |
-          python3 tools/make_jucer.py --juce "$PWD/JUCE" ${{ steps.key.outputs.args }}
           xvfb-run -a JUCE/build/extras/Projucer/Projucer_artefacts/Release/Projucer --resave android/MadCatOTR.jucer
 
       - name: Compilar o APK (Gradle)
