@@ -7,7 +7,7 @@
 ;   - na desinstalação, roda "MadCatOTR.exe --remove-apo-include" para tirar o app do config.txt do APO.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 #ifndef ApoSetup
   #define ApoSetup "..\build\EqualizerAPO-x64-1.4.2.exe"
@@ -64,6 +64,7 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Sho
 [Files]
 Source: "{#BuildDir}\MadCatOTR.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "third_party\EqualizerAPO-License.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "..\Resources\rooms\LICENSE-RealRoomBRIRs.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 ; Equalizer APO (GPL v2, de Jonas Thedering; código-fonte em https://sourceforge.net/projects/equalizerapo/files/)
 Source: "{#ApoSetup}"; DestDir: "{tmp}"; DestName: "EqualizerAPO-setup.exe"; Flags: deleteafterinstall; Check: not ApoInstalled
 

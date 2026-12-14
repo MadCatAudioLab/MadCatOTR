@@ -22,6 +22,7 @@ struct AppState
     double graphRate = 48000.0;
     juce::String theme = "system";   // system, light, dark
     juce::String lang;               // "", "pt" ou "en" ("" = o idioma do Windows)
+    juce::String phoneImg;           // imagem do fone: JPEG em base64 (vazio = sem imagem)
     std::vector<StoredPreset> presets;   // só os do usuário
 
     // FR do fone e target do Auto EQ manual (na grade do squiglink)
@@ -39,9 +40,18 @@ struct AppState
 
     std::vector<IrItem> irs;
 
+    // simulação de monitores em sala (fase 2): roomId vazio = sem sala; roomOn = lado B do A/B
+    juce::String roomId;
+    double roomAmount = 0.7;
+    bool roomOn = true;
+
     // presets calculados por target (cache): assinatura + id -> preset
     juce::String tgCacheSig;
     std::map<juce::String, eq::Preset> tgCache;
+
+    // verificação de atualização (como no MadCatEQ): "auto" = a cada 7 dias ao abrir, "manual" = só pelo menu
+    juce::String updMode = "auto";
+    juce::int64 updLast = 0;         // ms desde 1970 da última verificação que deu certo
 
     juce::StringArray openGroups { "cus" };
     juce::String tab = "bands";
@@ -52,6 +62,12 @@ namespace store
     juce::File stateFile();
     AppState load();
     bool save (const AppState& s);
+    juce::var toVar (const AppState& s);
+    AppState fromVar (const juce::var& v);
+
+    // Exportar/importar o fone completo (.madcatotr): FR, imagem, target, Auto EQ, presets calculados e Customs.
+    juce::String exportPhone (const AppState& s);
+    bool importPhone (AppState& s, const juce::String& json, juce::String& error);
     // Aplica o idioma salvo (ou o do Windows) antes de a janela ser montada.
     void applyLanguage (const juce::String& lang);
     juce::String savedLanguage();

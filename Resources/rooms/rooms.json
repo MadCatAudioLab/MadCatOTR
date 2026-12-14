@@ -1,0 +1,23 @@
+[
+ {
+  "id": "A",
+  "size": "small",
+  "file": "room_A.wav",
+  "direct": 48,
+  "length": 18644
+ },
+ {
+  "id": "B",
+  "size": "medium",
+  "file": "room_B.wav",
+  "direct": 48,
+  "length": 47943
+ },
+ {
+  "id": "D",
+  "size": "large",
+  "file": "room_D.wav",
+  "direct": 48,
+  "length": 48229
+ }
+]

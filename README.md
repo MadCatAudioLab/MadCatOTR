@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** A native equalizer for Windows that uses [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) to process system-wide audio, with the Auto EQ, the targets and the look of [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Initial test version (0.1.1).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
+> ⚠️ **Initial test version (0.2.0).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
 
 ## Install
 
@@ -27,6 +27,8 @@ To uninstall, use Windows *Add or remove programs*: the app removes itself from 
 - **Headphone FR + targets:** load your measurement (one or several files, L/R are averaged) and see the headphone, the target and the result with EQ.
 - **MadCatEQ's Auto EQ:** presets for each brand's targets calculated automatically for your headphone, manual Auto EQ with constraints and normalization, and EasyEQ by region (subs, bass, mids, vocals). The engine is MadCatEQ's, ported to C++, and gives identical results.
 - **IR (convolution):** load `.wav` impulse responses; the app converts them to your device's sample rate and sends them to APO.
+- **Speaker simulation (Room tab):** hear your headphones as two speakers in a real room (small, medium or large), with a room amount control and a level-matched A/B (space key). The app lowers the preamp just enough so it does not clip, in both A and B, and APO crossfades every change, so there are no clicks.
+- **Full headphone export/import** (`.madcatotr`: FR, image, target, calculated presets, Customs and EQ), **result curve CSV** (FR + EQ), headphone image, update check (every 7 days or manual) and reset, like MadCatEQ. The only difference: everything is saved in the app, not in a DAC.
 - Saved presets, automatic preamp against clipping, light and dark themes, English and Portuguese (follows Windows; switch it in the gear menu).
 
 ## For developers
@@ -41,4 +43,5 @@ Everything you need to change, build and release is in **[docs/DEVELOPMENT.md](d
 
 - Built with [JUCE](https://juce.com) (AGPLv3 or commercial license, including the free *Starter* tier).
 - Auto EQ and smoothing engine from [squig.link / graphtool](https://github.com/squiglink) (BSD Zero Clause), via MadCatEQ.
+- Rooms from [RealRoomBRIRs](https://github.com/IoSR-Surrey/RealRoomBRIRs), Institute of Sound Recording, University of Surrey (MIT). Timbre-compensated by `tools/prepare_rooms.py`.
 - Audio processing by [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) by Jonas Thedering (GPL v2). The installer includes the official, unmodified Equalizer APO 1.4.2 installer; its license is installed in `licenses\` and its source code is on [SourceForge](https://sourceforge.net/projects/equalizerapo/files/).

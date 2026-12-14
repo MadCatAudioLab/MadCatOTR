@@ -28,12 +28,15 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | `Source/ApoBridge.*` | Everything that touches Equalizer APO: finding the folder, writing, Include, backup, disabling other lines, uninstall. |
 | `Source/ApoElevate_win.cpp` | Asks for UAC once to unlock the APO folder (only if the installer did not already). |
 | `Source/IrStore.*` | IRs: stores the `.wav` files, converts them to the device sample rate and builds the `Convolution:` lines. |
+| `Source/RoomSim.*` | Speaker simulation (Room tab): loads the embedded rooms, mixes direct sound and room, level match, anti-clipping headroom, writes 4 mono `.wav` and the `Copy`/`Convolution` lines. |
+| `Source/Updater.*` | Update check via GitHub Releases (downloads and runs the setup). |
+| `Source/PhoneImage.*` | Headphone image (analysis, crop dialog, JPEG in base64). |
 | `Source/PresetStore.*` | State saved in `%APPDATA%\MadCatOTR\state.json` (presets, FR, options, language). |
 | `Source/MainComponent.*` | Main window: preset list, tabs, buttons, import/export. |
 | `Source/EqGraph.*`, `BandList.*`, `Panels.*` | Graph, band table, Auto EQ / EasyEQ / IR tabs. |
 | `Source/I18n.*` | Languages: Portuguese in the code, a dictionary for English. The language follows Windows and can be switched from the gear menu. |
 | `Source/Theme.*` | Colors (light/dark), fonts, icons and control drawing. |
-| `Resources/` | Cat (background), icon, targets. Files here are embedded in the `.exe` via `juce_add_binary_data` in `CMakeLists.txt`. |
+| `Resources/` | Cat (background), icon, targets, rooms (`Resources/rooms`, made by `tools/prepare_rooms.py`). Files here are embedded in the `.exe` via `juce_add_binary_data` in `CMakeLists.txt`. |
 | `Tests/` | Core tests and checks against APO and against MadCatEQ. |
 | `installer/MadCatOTR.iss` | Installer (Inno Setup). |
 | `.github/workflows/build.yml` | Automatic Windows build, installer, `.zip` and Release. |
@@ -49,7 +52,8 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | Change colors or fonts | `Source/Theme.cpp` (`Palette::light/dark`). |
 | Change UI text / translations | Texts are written in Portuguese in the code, always inside `u8 ("...")`. English lives in the dictionary in `Source/I18n.cpp` (Portuguese → English). New text: write it with `u8 ("...")` and add the line to the dictionary. Without `u8` the text is not translated and, if it has accents, JUCE asserts in Debug. |
 | A new filter type | `EqCore.h` (`Type` enum), `EqCore.cpp` (`coefsFor`, names, read/write) and a test in `Tests/EqTests.cpp` + `Tests/check_apo.py`. |
-| Something new in the text sent to APO | `MainComponent::applyToApo` builds the order: Preamp, IRs, filters. |
+| Something new in the text sent to APO | `MainComponent::applyToApo` builds the order: Preamp (EQ preamp minus the room headroom), IRs, filters, room. |
+| Rooms (add or redo) | `tools/prepare_rooms.py` (needs `numpy` and `h5py` and a clone of RealRoomBRIRs), the list in `Source/RoomSim.cpp` (`list()`) and the files in `CMakeLists.txt` (`juce_add_binary_data`). |
 
 ## Build
 
@@ -99,5 +103,5 @@ Without a tag, every push also produces the files: they are in the run, *Actions
 
 ## Next phases (from the plan)
 
-- Phase 2: room simulation (room IRs, which already go in through the IR tab).
+- Phase 2: done in 0.2.0 (Room tab).
 - Android: `EqCore` and `Squig` are plain C++ and can be reused in the Android app's DSP.

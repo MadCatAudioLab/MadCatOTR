@@ -254,6 +254,7 @@ bool ApoBridge::removeEverything (juce::String& error)
 
     ourFile().deleteFile();
     st.configDir.getChildFile ("MadCatOTR-IR").deleteRecursively();
+    st.configDir.getChildFile ("MadCatOTR-Room").deleteRecursively();
     backupFile().deleteFile();
     refresh();
     return true;

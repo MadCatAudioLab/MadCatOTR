@@ -80,6 +80,49 @@ IrItem import (const juce::File& wav, juce::String& error)
     return it;
 }
 
+juce::AudioBuffer<float> resample (const juce::AudioBuffer<float>& src, double srcRate, double rate)
+{
+    if (std::abs (srcRate - rate) < 0.5) return src;
+    // ResamplingAudioSource filtra antes de reduzir a taxa (sem aliasing)
+    const double ratio = srcRate / rate;
+    const int outLen = (int) std::ceil (src.getNumSamples() / ratio) + 64;
+    juce::AudioBuffer<float> copy (src);
+    juce::MemoryAudioSource mem (copy, false, false);
+    juce::ResamplingAudioSource rs (&mem, false, src.getNumChannels());
+    rs.setResamplingRatio (ratio);
+    rs.prepareToPlay (4096, rate);
+    juce::AudioBuffer<float> dst (src.getNumChannels(), outLen);
+    dst.clear();
+    for (int pos = 0; pos < outLen; pos += 4096)
+    {
+        const int n = juce::jmin (4096, outLen - pos);
+        juce::AudioSourceChannelInfo info (&dst, pos, n);
+        rs.getNextAudioBlock (info);
+    }
+    rs.releaseResources();
+    return dst;
+}
+
+bool writeFloatWav (const juce::File& out, const juce::AudioBuffer<float>& buf, double rate, juce::String& error)
+{
+    out.getParentDirectory().createDirectory();
+    juce::TemporaryFile tmp (out);
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::FileOutputStream> (tmp.getFile());
+        if (static_cast<juce::FileOutputStream*> (os.get())->failedToOpen()) { error = u8 ("Sem permissão para gravar em ") + out.getParentDirectory().getFullPathName(); return false; }
+        auto writer = wav.createWriterFor (os, juce::AudioFormatWriterOptions{}
+                                                  .withSampleRate (rate)
+                                                  .withNumChannels (buf.getNumChannels())
+                                                  .withBitsPerSample (32)
+                                                  .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+        if (writer == nullptr) { error = u8 ("Não foi possível gravar o .wav."); return false; }
+        writer->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+    }
+    if (! tmp.overwriteTargetFileWithTemporary()) { error = u8 ("Não foi possível gravar o .wav."); return false; }
+    return true;
+}
+
 juce::String prepareForApo (const IrItem& ir, const juce::File& apoDir, double rate, juce::String& error)
 {
     const auto sub = apoDir.getChildFile ("MadCatOTR-IR");
@@ -93,28 +136,7 @@ juce::String prepareForApo (const IrItem& ir, const juce::File& apoDir, double r
     double srcRate = 0;
     if (! readAll (juce::File (ir.file), src, srcRate, error)) return {};
 
-    juce::AudioBuffer<float> dst;
-    if (std::abs (srcRate - rate) < 0.5)
-        dst = src;
-    else
-    {
-        // ResamplingAudioSource filtra antes de reduzir a taxa (sem aliasing)
-        const double ratio = srcRate / rate;
-        const int outLen = (int) std::ceil (src.getNumSamples() / ratio) + 64;
-        juce::MemoryAudioSource mem (src, false, false);
-        juce::ResamplingAudioSource rs (&mem, false, src.getNumChannels());
-        rs.setResamplingRatio (ratio);
-        rs.prepareToPlay (4096, rate);
-        dst.setSize (src.getNumChannels(), outLen);
-        dst.clear();
-        for (int pos = 0; pos < outLen; pos += 4096)
-        {
-            const int n = juce::jmin (4096, outLen - pos);
-            juce::AudioSourceChannelInfo info (&dst, pos, n);
-            rs.getNextAudioBlock (info);
-        }
-        rs.releaseResources();
-    }
+    auto dst = resample (src, srcRate, rate);
     dst.applyGain (juce::Decibels::decibelsToGain ((float) ir.gainDb));
 
     if (! sub.createDirectory()) { error = u8 ("Não foi possível criar ") + sub.getFullPathName(); return {}; }
@@ -122,17 +144,7 @@ juce::String prepareForApo (const IrItem& ir, const juce::File& apoDir, double r
     for (auto& f : sub.findChildFiles (juce::File::findFiles, false, ir.id + "_*.wav"))
         f.deleteFile();
 
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::FileOutputStream> (out);
-    if (static_cast<juce::FileOutputStream*> (os.get())->failedToOpen()) { error = u8 ("Sem permissão para gravar em ") + sub.getFullPathName(); return {}; }
-    auto writer = wav.createWriterFor (os, juce::AudioFormatWriterOptions{}
-                                              .withSampleRate (rate)
-                                              .withNumChannels (dst.getNumChannels())
-                                              .withBitsPerSample (32)
-                                              .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
-    if (writer == nullptr) { error = u8 ("Não foi possível gravar o .wav."); return {}; }
-    writer->writeFromAudioSampleBuffer (dst, 0, dst.getNumSamples());
-    writer.reset();
+    if (! writeFloatWav (out, dst, rate, error)) return {};
     return rel;
 }
 

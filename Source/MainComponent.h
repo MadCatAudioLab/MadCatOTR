@@ -3,6 +3,7 @@
 
 #include <JuceHeader.h>
 #include "I18n.h"
+#include "PhoneImage.h"
 #include "ApoBridge.h"
 #include "AutoEqService.h"
 #include "BandList.h"
@@ -14,6 +15,25 @@
 #include "Theme.h"
 
 // Lista lateral: grupos por marca (como o MadCatEQ), com subgrupos e os presets do usuário.
+// Imagem do fone ao lado do nome da FR (clique ou arraste uma imagem aqui).
+class PhoneImageSlot : public juce::Component, public juce::FileDragAndDropTarget, public juce::SettableTooltipClient
+{
+public:
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override { hover = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { hover = false; repaint(); }
+
+    juce::Image image;
+    std::function<void()> onClick;
+    std::function<void (const juce::File&)> onDrop;
+
+private:
+    bool hover = false;
+};
+
 class PresetList : public juce::Component
 {
 public:
@@ -98,6 +118,13 @@ private:
     void exportPreset (bool wavelet);
     void exportCurveCsv();
     void exportFrCsv();
+    void exportResultCsv();
+    void pickPhoneImage();
+    void setPhoneImage (const juce::File& f);
+    void adjustPhoneImage();
+    void phoneImageMenu();
+    void refreshPhoneImage();
+    void finishFr (const std::vector<squig::Curve>& curves, const juce::String& name, int nFiles);
     void loadFr();
     void setFrFromFiles (const juce::Array<juce::File>& files);
     void clearFr();
@@ -135,6 +162,7 @@ private:
     juce::ComboBox rateBox;
     // lateral
     juce::TextButton frBtn, frClear;
+    PhoneImageSlot imgSlot;
     PresetList presets;
     // editor
     EqGraph graph;
@@ -142,20 +170,29 @@ private:
     juce::Slider preSlider;
     NumberField preNum;
     juce::TextButton preAuto { "Auto" };
-    juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" };
+    juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" }, tabRoom { u8 ("Sala") };
     BandList bands;
     juce::Label waveletLbl;
     juce::TextButton waveletDel { u8 ("Remover Wavelet") };
     AutoEqPanel autoPanel;
     EasyEqPanel easyPanel;
     IrPanel irPanel;
+    RoomPanel roomPanel;
+    void refreshRoomInfo (double headroomDb, const juce::String& err);
+    // engrenagem: fone completo, atualização e reset (paridade com o MadCatEQ)
+    void exportPhone();
+    void importPhone();
+    void resetAll();
+    void checkUpdate (bool manual);
+    void replaceState (AppState s);
+    bool updBusy = false;
     juce::TextButton saveBtn { u8 ("Salvar") }, saveAsBtn { u8 ("Salvar como\xe2\x80\xa6") },
                      importBtn { u8 ("Importar") }, exportBtn { u8 ("Exportar") };
     juce::Label clipLbl, toastLbl, busyLbl;
 
     juce::String apoError, genName;
     bool applyPending = false, savePending = false;
-    juce::uint32 lastChangeMs = 0, toastUntil = 0;
+    juce::uint32 lastChangeMs = 0, lastApplyMs = 0, toastUntil = 0;
     int ticks = 0;
     juce::Rectangle<int> headerArea, preLblArea;
 

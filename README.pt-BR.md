@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** Equalizador nativo para Windows que usa o [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) para processar o áudio do sistema inteiro, com o Auto EQ, os targets e o visual do [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Versão inicial de testes (0.1.1).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
+> ⚠️ **Versão inicial de testes (0.2.0).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
 
 ## Instalar
 
@@ -27,6 +27,8 @@ Para desinstalar, use *Adicionar ou remover programas* do Windows: o app sai do 
 - **FR do fone + targets:** carregue a medição (uma ou várias, L/R são promediadas) e veja o fone, o target e o resultado com EQ.
 - **Auto EQ do MadCatEQ:** presets por target de cada marca calculados automaticamente para o seu fone, Auto EQ manual com restrições e normalização, e EasyEQ por região (subs, graves, médios, voz). O motor é o mesmo do MadCatEQ portado para C++ e dá resultados idênticos.
 - **IR (convolução):** carregue respostas ao impulso `.wav`; o app converte para a taxa do seu dispositivo e manda para o APO.
+- **Simulação de monitores (aba Sala):** ouça o fone como duas caixas de som em uma sala real (pequena, média ou grande), com controle da quantidade de sala e comparação A/B no mesmo volume (tecla espaço). O app baixa o preamp só o necessário para não clipar, em A e em B, e o APO faz crossfade em cada troca, então não há cliques.
+- **Exportar/importar o fone completo** (`.madcatotr`: FR, imagem, target, presets calculados, Customs e EQ), **CSV da curva resultante** (FR + EQ), imagem do fone, verificação de atualização (a cada 7 dias ou manual) e reset, como no MadCatEQ. A única diferença: tudo fica salvo no app, e não na DAC.
 - Presets salvos, preamp automático contra clipping, tema claro e escuro, português e inglês.
 
 ## Para quem vai mexer no código
@@ -41,4 +43,5 @@ Tudo para alterar, compilar e lançar versões está em **[docs/DESENVOLVIMENTO.
 
 - Feito com [JUCE](https://juce.com) (licença AGPLv3 ou comercial, incluindo a gratuita *Starter*).
 - Motor de Auto EQ e suavização vindos do [squig.link / graphtool](https://github.com/squiglink) (BSD Zero Clause), via MadCatEQ.
+- Salas do [RealRoomBRIRs](https://github.com/IoSR-Surrey/RealRoomBRIRs), Institute of Sound Recording, Universidade de Surrey (MIT). Timbre compensado por `tools/prepare_rooms.py`.
 - Processamento de áudio pelo [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), de Jonas Thedering (GPL v2). O instalador inclui o instalador oficial do Equalizer APO 1.4.2, sem modificações; a licença dele é instalada em `licenses\` e o código-fonte está no [SourceForge](https://sourceforge.net/projects/equalizerapo/files/).

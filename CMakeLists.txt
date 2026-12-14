@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MadCatOTR VERSION 0.1.1 LANGUAGES C CXX)
+project(MadCatOTR VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,7 +44,9 @@ juce_add_gui_app(MadCatOTR
 
 juce_generate_juce_header(MadCatOTR)
 
-juce_add_binary_data(MadCatOTRData SOURCES Resources/cat.jpg Resources/targets.json)
+juce_add_binary_data(MadCatOTRData SOURCES
+    Resources/cat.jpg Resources/targets.json
+    Resources/rooms/rooms.json Resources/rooms/room_A.wav Resources/rooms/room_B.wav Resources/rooms/room_D.wav)
 
 target_sources(MadCatOTR PRIVATE
     Source/Main.cpp
@@ -59,7 +61,10 @@ target_sources(MadCatOTR PRIVATE
     Source/AutoEqService.cpp
     Source/IrStore.cpp
     Source/Panels.cpp
-    Source/I18n.cpp)
+    Source/I18n.cpp
+    Source/PhoneImage.cpp
+    Source/RoomSim.cpp
+    Source/Updater.cpp)
 
 target_compile_definitions(MadCatOTR PRIVATE
     JUCE_WEB_BROWSER=0
@@ -75,6 +80,7 @@ target_link_libraries(MadCatOTR
         juce::juce_gui_basics
         juce::juce_audio_basics
         juce::juce_audio_formats
+        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

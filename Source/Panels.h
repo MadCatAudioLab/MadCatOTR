@@ -2,10 +2,12 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <optional>
 #include "I18n.h"
 #include "AutoEqService.h"
 #include "BandList.h"
 #include "IrStore.h"
+#include "RoomSim.h"
 #include "Targets.h"
 #include "Theme.h"
 
@@ -68,7 +70,7 @@ public:
     NvOverride nv() const;
 
     std::function<void (const juce::String& tgId)> onTargetPicked;   // id de target embutido
-    std::function<void()> onLoadTarget, onRunManual, onRecalc, onChanged, onNvChanged;
+    std::function<void()> onLoadTarget, onClearTarget, onRunManual, onRecalc, onChanged, onNvChanged;
 
 private:
     void fillFields (NumberField* f[6], const AqConstraints& c);
@@ -76,7 +78,7 @@ private:
 
     // esquerda: Auto EQ manual
     juce::ComboBox target, constraints;
-    juce::TextButton loadTg { u8 ("Carregar target") }, run { u8 ("Gerar Auto EQ") };
+    juce::TextButton loadTg { u8 ("Carregar target") }, run { u8 ("Gerar Auto EQ") }, tgClear;
     Switch mLs, mHs;
     NumberField mN, mF0, mF1, mG0, mG1, mQ0, mQ1;
     // direita: presets dos targets
@@ -148,4 +150,56 @@ private:
     juce::Component content;
     juce::TextButton add { u8 ("Adicionar IR (.wav)") };
     juce::Label note;
+};
+
+// Aba Sala: simulação de monitores em sala (fase 2).
+class RoomPanel : public juce::Component
+{
+public:
+    RoomPanel();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void setState (const juce::String& roomId, double amount, bool on);
+    void setInfo (const juce::String& s) { info.setText (s, juce::dontSendNotification); }
+
+    juce::String roomId() const;
+    double amount() const { return amountSlider.getValue() / 100.0; }
+    bool roomOn() const { return ab.getIndex() == 1; }
+    void toggleAB();
+
+    std::function<void()> onChanged;
+
+private:
+    void refreshDesc();
+    Segmented rooms;
+    juce::Label desc, info, credits;
+    juce::Slider amountSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Label amountLbl;
+    Segmented ab;
+    juce::OwnedArray<Caption> caps;
+};
+
+// Janela "Parâmetros dos presets" (como a do MadCatEQ ao carregar a FR): restrições do Auto EQ dos presets
+// dos targets deste fone. OK devolve as restrições; Cancelar devolve nada.
+class PresetParamsDialog : public juce::Component
+{
+public:
+    PresetParamsDialog (const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done);
+    ~PresetParamsDialog() override;
+    void resized() override;
+    void paint (juce::Graphics&) override;
+
+    static void show (juce::Component* parent, const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done);
+
+private:
+    void fill (const AqConstraints& c);
+    void finish (bool ok);
+
+    std::function<void (std::optional<AqConstraints>)> onDone;
+    NumberField f0, f1, g0, g1, q0, q1, n;
+    Switch ls, hs;
+    juce::OwnedArray<Caption> caps;
+    juce::Label info;
+    juce::TextButton def { u8 ("Padrão") }, cancel { u8 ("Cancelar") }, ok { "OK" };
+    bool finished = false;
 };

@@ -81,14 +81,15 @@ juce::String newId()
 
 AppState load()
 {
+    const auto f = stateFile();
+    return fromVar (f.existsAsFile() ? juce::JSON::parse (f) : juce::var());
+}
+
+AppState fromVar (const juce::var& v)
+{
     AppState s;
     s.work = builtIns().front().preset;
     s.selectedId = builtIns().front().id;
-
-    const auto f = stateFile();
-    if (! f.existsAsFile()) return s;
-
-    const auto v = juce::JSON::parse (f);
     if (! v.isObject()) return s;
 
     if (v.hasProperty ("work")) s.work = presetFromVar (v["work"]);
@@ -97,6 +98,7 @@ AppState load()
     s.graphRate = juce::jlimit (8000.0, 768000.0, (double) v.getProperty ("graphRate", 48000.0));
     s.theme = v.getProperty ("theme", "system").toString();
     s.lang = v.getProperty ("lang", "").toString();
+    s.phoneImg = v.getProperty ("phoneImg", "").toString();
     auto grid = [] (const juce::var& g)
     {
         std::vector<double> out;
@@ -117,6 +119,11 @@ AppState load()
     s.ezOption = v.getProperty ("ezOption", "deep").toString();
     s.ez5128 = (bool) v.getProperty ("ez5128", false);
     s.ezAdd = (bool) v.getProperty ("ezAdd", false);
+    s.roomId = v.getProperty ("roomId", "").toString();
+    s.roomAmount = juce::jlimit (0.0, 1.0, (double) v.getProperty ("roomAmount", 0.7));
+    s.roomOn = (bool) v.getProperty ("roomOn", true);
+    s.updMode = v.getProperty ("updMode", "auto").toString();
+    s.updLast = (juce::int64) v.getProperty ("updLast", 0);
     s.tab = v.getProperty ("tab", "bands").toString();
     if (auto* a = v["irs"].getArray()) for (auto& x : *a) s.irs.push_back (IrItem::fromVar (x));
     if (auto* a = v["openGroups"].getArray()) { s.openGroups.clear(); for (auto& x : *a) s.openGroups.add (x.toString()); }
@@ -135,7 +142,7 @@ AppState load()
     return s;
 }
 
-bool save (const AppState& s)
+juce::var toVar (const AppState& s)
 {
     auto* o = new juce::DynamicObject();
     o->setProperty ("version", 1);
@@ -145,6 +152,7 @@ bool save (const AppState& s)
     o->setProperty ("graphRate", s.graphRate);
     o->setProperty ("theme", s.theme);
     o->setProperty ("lang", s.lang);
+    o->setProperty ("phoneImg", s.phoneImg);
     auto grid = [] (const std::vector<double>& g) { juce::Array<juce::var> a; for (double d : g) a.add (std::round (d * 1000.0) / 1000.0); return a; };
     o->setProperty ("frName", s.fr.name);
     o->setProperty ("frGrid", grid (s.fr.grid));
@@ -159,6 +167,11 @@ bool save (const AppState& s)
     o->setProperty ("ezOption", s.ezOption);
     o->setProperty ("ez5128", s.ez5128);
     o->setProperty ("ezAdd", s.ezAdd);
+    o->setProperty ("roomId", s.roomId);
+    o->setProperty ("roomAmount", s.roomAmount);
+    o->setProperty ("roomOn", s.roomOn);
+    o->setProperty ("updMode", s.updMode);
+    o->setProperty ("updLast", s.updLast);
     o->setProperty ("tab", s.tab);
     juce::Array<juce::var> irl;
     for (auto& i : s.irs) irl.add (i.toVar());
@@ -179,12 +192,49 @@ bool save (const AppState& s)
         arr.add (pv);
     }
     o->setProperty ("presets", arr);
+    return juce::var (o);
+}
 
+bool save (const AppState& s)
+{
     const auto f = stateFile();
     f.getParentDirectory().createDirectory();
     juce::TemporaryFile tmp (f);
-    if (! tmp.getFile().replaceWithText (juce::JSON::toString (juce::var (o)), false, false, "\n")) return false;
+    if (! tmp.getFile().replaceWithText (juce::JSON::toString (toVar (s)), false, false, "\n")) return false;
     return tmp.overwriteTargetFileWithTemporary();
+}
+
+// Pacote do fone: o que é deste fone (FR, imagem, target, Auto EQ, presets calculados, Customs e o EQ atual).
+// Fica de fora o que é do computador: tema, idioma, taxa, IRs (apontam para arquivos locais), sala e abas.
+static const char* kPhoneKeys[] = { "work", "selected", "phoneImg", "frName", "frGrid", "tgName", "tgId", "tgGrid",
+                                    "aqPresets", "aqManual", "aqManualMode", "nvo", "ezArea", "ezOption", "ez5128",
+                                    "ezAdd", "tgCacheSig", "tgCache", "presets" };
+
+juce::String exportPhone (const AppState& s)
+{
+    const auto all = toVar (s);
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("format", "madcatotr-phone");
+    o->setProperty ("version", 1);
+    o->setProperty ("app", juce::JUCEApplication::getInstance() != nullptr ? juce::JUCEApplication::getInstance()->getApplicationVersion() : juce::String());
+    for (auto* k : kPhoneKeys) if (all.hasProperty (k)) o->setProperty (k, all[k]);
+    return juce::JSON::toString (juce::var (o));
+}
+
+bool importPhone (AppState& s, const juce::String& json, juce::String& error)
+{
+    const auto v = juce::JSON::parse (json);
+    if (! v.isObject() || v["format"].toString() != "madcatotr-phone")
+    {
+        error = u8 ("O arquivo não é um fone exportado pelo MadCatOTR.");
+        return false;
+    }
+    auto merged = toVar (s);
+    auto* mo = merged.getDynamicObject();
+    for (auto* k : kPhoneKeys) mo->removeProperty (k);
+    for (auto* k : kPhoneKeys) if (v.hasProperty (k)) mo->setProperty (k, v[k]);
+    s = fromVar (merged);
+    return true;
 }
 
 } // namespace store

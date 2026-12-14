@@ -24,6 +24,10 @@ namespace irs
 {
     juce::File storeDir();
 
+    // Reamostra (com filtro anti-aliasing) e grava .wav float 32 de forma atômica.
+    juce::AudioBuffer<float> resample (const juce::AudioBuffer<float>& src, double srcRate, double rate);
+    bool writeFloatWav (const juce::File& out, const juce::AudioBuffer<float>& buf, double rate, juce::String& error);
+
     // Copia o .wav para a pasta do app e lê as informações. error vazio = ok.
     IrItem import (const juce::File& wav, juce::String& error);
 

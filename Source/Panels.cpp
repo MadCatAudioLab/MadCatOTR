@@ -117,12 +117,19 @@ AutoEqPanel::AutoEqPanel()
         if (filling) return;
         const auto tid = target.getProperties()["id" + juce::String (target.getSelectedId())].toString();
         if (tid.isNotEmpty() && onTargetPicked) onTargetPicked (tid);
+        tgClear.setVisible (target.getSelectedId() != 0);
+        resized();
     };
     addAndMakeVisible (target);
 
     loadTg.setTooltip (u8 ("Target em .txt ou .csv (frequência e dB)."));
     loadTg.onClick = [this] { if (onLoadTarget) onLoadTarget(); };
     addAndMakeVisible (loadTg);
+    tgClear.getProperties().set ("round", true);
+    tgClear.getProperties().set ("icon", "x");
+    tgClear.setTooltip (u8 ("Remover o target."));
+    tgClear.onClick = [this] { if (onClearTarget) onClearTarget(); };
+    addChildComponent (tgClear);
 
     constraints.addItem ("Default (squiglink)", 1);
     constraints.addItem ("Auto EQ", 2);
@@ -241,7 +248,9 @@ void AutoEqPanel::setTargetChoice (const juce::String& tgId, const juce::String&
             target.setSelectedId (i, juce::dontSendNotification);
     if (target.getSelectedId() == 0)
         target.setTextWhenNothingSelected (fileName.isNotEmpty() ? u8 ("Arquivo: ") + fileName : u8 ("Escolha um target"));
+    tgClear.setVisible (target.getSelectedId() != 0 || fileName.isNotEmpty());
     filling = false;
+    resized();
 }
 
 void AutoEqPanel::setStatus (const juce::String& s) { status.setText (s, juce::dontSendNotification); }
@@ -320,6 +329,11 @@ void AutoEqPanel::resized()
         row = a.removeFromTop (rowH);
         loadTg.setBounds (row.removeFromRight (130));
         row.removeFromRight (6);
+        if (tgClear.isVisible())
+        {
+            tgClear.setBounds (row.removeFromRight (28).withSizeKeepingCentre (26, 26));
+            row.removeFromRight (4);
+        }
         target.setBounds (row);
         a.removeFromTop (gap);
 
@@ -511,6 +525,127 @@ void EasyEqPanel::resized()
 }
 
 // ---------------------------------------------------------------------------------------------
+// Sala
+
+static juce::StringArray roomLabels()
+{
+    juce::StringArray l { u8 ("Sem sala") };
+    for (auto& r : room::list()) l.add (u8 (r.desc).upToFirstOccurrenceOf (":", false, false));
+    return l;
+}
+
+RoomPanel::RoomPanel()
+    : rooms (roomLabels()), ab ({ u8 ("A: sem sala"), u8 ("B: com sala") })
+{
+    rooms.setTooltip (u8 ("Sala simulada: um par de caixas a 30 graus, medido em salas reais com cabeça artificial."));
+    rooms.onChange = [this] (int) { refreshDesc(); if (onChanged) onChanged(); };
+    ab.setTooltip (u8 ("Compara com e sem a sala, no mesmo volume (atalho: tecla espaço nesta aba)."));
+    ab.onChange = [this] (int) { if (onChanged) onChanged(); };
+    amountSlider.setRange (0.0, 100.0, 5.0);
+    amountSlider.setTooltip (u8 ("Quanto da reflexão da sala entra. 0% = só o som direto das caixas."));
+    // durante o arrasto só atualiza o número; grava ao soltar (cada mudança regrava os .wav da sala)
+    amountSlider.onValueChange = [this]
+    {
+        amountLbl.setText (juce::String (juce::roundToInt (amountSlider.getValue())) + " %", juce::dontSendNotification);
+        if (! amountSlider.isMouseButtonDown() && onChanged) onChanged();
+    };
+    amountSlider.onDragEnd = [this] { if (onChanged) onChanged(); };
+    amountLbl.setFont (MadCatLookAndFeel::uiFont (13.0f, true));
+    amountLbl.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (amountLbl);
+    for (auto* l : { &desc, &info, &credits })
+    {
+        l->setFont (MadCatLookAndFeel::uiFont (12.5f));
+        l->setJustificationType (juce::Justification::topLeft);
+    }
+    credits.setFont (MadCatLookAndFeel::uiFont (11.5f));
+    credits.setText (u8 ("Salas: RealRoomBRIRs, Institute of Sound Recording, Universidade de Surrey (licença MIT). ")
+                     + u8 ("Funciona em saída estéreo (fone). O timbre da cabeça artificial é compensado, então o seu EQ do fone continua valendo."),
+                     juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) &rooms, (juce::Component*) &desc, (juce::Component*) &amountSlider,
+                                 (juce::Component*) &ab, (juce::Component*) &info, (juce::Component*) &credits })
+        addAndMakeVisible (c);
+    for (auto t : { u8 ("Sala"), u8 ("Quantidade de sala"), u8 ("Comparação A/B (volume igualado)") })
+        addAndMakeVisible (caps.add (new Caption (t)));
+    refreshDesc();
+}
+
+void RoomPanel::setState (const juce::String& id, double amount, bool on)
+{
+    int idx = 0;
+    for (int i = 0; i < (int) room::list().size(); ++i) if (room::list()[(size_t) i].id == id) idx = i + 1;
+    rooms.setIndex (idx);
+    amountSlider.setValue (juce::roundToInt (amount * 20.0) * 5.0, juce::dontSendNotification);
+    amountLbl.setText (juce::String (juce::roundToInt (amountSlider.getValue())) + " %", juce::dontSendNotification);
+    ab.setIndex (on ? 1 : 0);
+    refreshDesc();
+}
+
+juce::String RoomPanel::roomId() const
+{
+    const int i = rooms.getIndex();
+    return i > 0 && i <= (int) room::list().size() ? room::list()[(size_t) i - 1].id : juce::String();
+}
+
+void RoomPanel::toggleAB()
+{
+    if (roomId().isEmpty()) return;
+    ab.setIndex (roomOn() ? 0 : 1);
+    if (onChanged) onChanged();
+}
+
+void RoomPanel::refreshDesc()
+{
+    const auto* r = room::find (roomId());
+    const bool has = r != nullptr;
+    amountSlider.setEnabled (has);
+    amountLbl.setEnabled (has);
+    ab.setEnabled (has);
+    if (! has) { desc.setText (u8 ("Sem simulação: o som vai direto para o fone, como antes."), juce::dontSendNotification); return; }
+    desc.setText (u8 (r->desc) + u8 (". Tempo de reverberação: ") + juce::String (r->rt60, 2) + " s.", juce::dontSendNotification);
+}
+
+void RoomPanel::paint (juce::Graphics& g)
+{
+    panelBg (g, *this, getLocalBounds());
+    g.setColour (palOf (*this).fg);
+    g.setFont (MadCatLookAndFeel::uiFont (13.5f, true));
+    const auto head = getLocalBounds().reduced (12, 8).removeFromTop (18);
+    const auto title = u8 ("Simulação de monitores");
+    g.drawText (title, head, juce::Justification::centredLeft);
+    g.setColour (palOf (*this).mut);
+    g.setFont (MadCatLookAndFeel::uiFont (12.0f));
+    const int tw = juce::GlyphArrangement::getStringWidthInt (MadCatLookAndFeel::uiFont (13.5f, true), title) + 14;
+    g.drawText (u8 ("Ouça o fone como se fossem duas caixas de som em uma sala."), head.withTrimmedLeft (tw), juce::Justification::centredLeft, true);
+}
+
+void RoomPanel::resized()
+{
+    auto a = getLocalBounds().reduced (12, 8);
+    a.removeFromTop (26);
+    auto left = a.removeFromLeft (a.getWidth() / 2 - 8);
+    a.removeFromLeft (16);
+    auto right = a;
+
+    caps[0]->setBounds (left.removeFromTop (14));
+    rooms.setBounds (left.removeFromTop (30));
+    left.removeFromTop (6);
+    desc.setBounds (left.removeFromTop (20));
+    left.removeFromTop (8);
+    caps[1]->setBounds (left.removeFromTop (14));
+    auto ar = left.removeFromTop (30);
+    amountLbl.setBounds (ar.removeFromRight (56));
+    amountSlider.setBounds (ar);
+
+    caps[2]->setBounds (right.removeFromTop (14));
+    ab.setBounds (right.removeFromTop (30));
+    right.removeFromTop (6);
+    info.setBounds (right.removeFromTop (36));
+    right.removeFromTop (6);
+    credits.setBounds (right);
+}
+
+// ---------------------------------------------------------------------------------------------
 // IR
 
 IrPanel::IrPanel()
@@ -622,4 +757,126 @@ void IrPanel::resized()
     const int w = view.getWidth() - (rows.size() * 36 > view.getHeight() ? 10 : 0);
     content.setSize (w, rows.size() * 36);
     for (int i = 0; i < rows.size(); ++i) rows[i]->setBounds (0, i * 36, w, 36);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+PresetParamsDialog::PresetParamsDialog (const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done)
+    : onDone (std::move (done))
+{
+    for (auto t : { "Frequência (Hz)", "Ganho (dB)", "Q", "Bandas", "LSQ", "HSQ", "Mín.", "Máx." })
+        addAndMakeVisible (caps.add (new Caption (u8 (t))));
+    setupNum (n, 1, 20, 1);
+    for (auto* f : { &f0, &f1 }) setupNum (*f, 20, 20000, 10);
+    for (auto* f : { &g0, &g1 }) setupNum (*f, -40, 40, 0.5);
+    for (auto* f : { &q0, &q1 }) setupNum (*f, 0.1, 10, 0.1);
+    for (auto* f : { &f0, &f1, &g0, &g1, &q0, &q1, &n }) addAndMakeVisible (f);
+    for (auto* s : { &ls, &hs }) addAndMakeVisible (s);
+    info.setText (u8 ("Restrições do Auto EQ dos presets dos targets deste fone. O Auto EQ do squiglink cria bandas PK; ")
+                  + u8 ("LSQ e HSQ liberam shelves. Normalização e suavização ficam na aba Auto EQ."), juce::dontSendNotification);
+    info.setFont (MadCatLookAndFeel::uiFont (12.5f));
+    addAndMakeVisible (info);
+    ok.getProperties().set ("primary", true);
+    ok.getProperties().set ("bold", true);
+    def.onClick = [this] { fill (AqConstraints::presetsDefault()); };
+    cancel.onClick = [this] { finish (false); };
+    ok.onClick = [this] { finish (true); };
+    for (auto* b : { &def, &cancel, &ok }) addAndMakeVisible (b);
+    fill (start);
+    setSize (460, 300);
+}
+
+PresetParamsDialog::~PresetParamsDialog()
+{
+    // fechada pelo X ou Esc: conta como Cancelar
+    if (! finished && onDone)
+    {
+        auto cb = onDone;
+        juce::MessageManager::callAsync ([cb] { cb (std::nullopt); });
+    }
+}
+
+void PresetParamsDialog::fill (const AqConstraints& c)
+{
+    f0.setValue (c.f0, 0); f1.setValue (c.f1, 0);
+    g0.setValue (c.g0, 1); g1.setValue (c.g1, 1);
+    q0.setValue (c.q0, 2); q1.setValue (c.q1, 2);
+    n.setValue (c.bands, 0);
+    ls.setToggleState (c.lsq, juce::dontSendNotification);
+    hs.setToggleState (c.hsq, juce::dontSendNotification);
+}
+
+void PresetParamsDialog::finish (bool accepted)
+{
+    if (finished) return;
+    std::optional<AqConstraints> r;
+    if (accepted)
+    {
+        AqConstraints c;
+        c.f0 = f0.getText().getDoubleValue(); c.f1 = f1.getText().getDoubleValue();
+        c.g0 = g0.getText().getDoubleValue(); c.g1 = g1.getText().getDoubleValue();
+        c.q0 = q0.getText().getDoubleValue(); c.q1 = q1.getText().getDoubleValue();
+        c.lsq = ls.getToggleState(); c.hsq = hs.getToggleState();
+        c.bands = juce::jlimit (1, 20, n.getText().getIntValue());
+        if (std::abs (c.f0 - c.f1) < 1e-9 || std::abs (c.q0 - c.q1) < 1e-9) return;   // mín. = máx.: não aceita
+        r = AqConstraints::fromVar (c.toVar(), AqConstraints::presetsDefault());
+    }
+    finished = true;
+    auto cb = onDone;
+    if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->exitModalState (0);
+    if (cb) cb (r);
+}
+
+void PresetParamsDialog::paint (juce::Graphics& g)
+{
+    g.fillAll (palOf (*this).bg);
+}
+
+void PresetParamsDialog::resized()
+{
+    auto a = getLocalBounds().reduced (16, 12);
+    const int rowH = 30, capW = 120, colW = 100;
+    int c = 0;
+    auto head = a.removeFromTop (18);
+    head.removeFromLeft (capW);
+    caps[6]->setBounds (head.removeFromLeft (colW)); head.removeFromLeft (8);
+    caps[7]->setBounds (head.removeFromLeft (colW));
+    juce::ignoreUnused (c);
+    auto row = [&] (Caption* cap, NumberField& lo, NumberField& hi)
+    {
+        auto r = a.removeFromTop (rowH);
+        cap->setBounds (r.removeFromLeft (capW));
+        lo.setBounds (r.removeFromLeft (colW)); r.removeFromLeft (8);
+        hi.setBounds (r.removeFromLeft (colW));
+        a.removeFromTop (6);
+    };
+    row (caps[0], f0, f1);
+    row (caps[1], g0, g1);
+    row (caps[2], q0, q1);
+    auto r = a.removeFromTop (rowH);
+    caps[3]->setBounds (r.removeFromLeft (capW));
+    n.setBounds (r.removeFromLeft (60)); r.removeFromLeft (20);
+    caps[4]->setBounds (r.removeFromLeft (36)); ls.setBounds (r.removeFromLeft (48)); r.removeFromLeft (10);
+    caps[5]->setBounds (r.removeFromLeft (36)); hs.setBounds (r.removeFromLeft (48));
+    a.removeFromTop (8);
+    auto btns = a.removeFromBottom (34);
+    ok.setBounds (btns.removeFromRight (90)); btns.removeFromRight (8);
+    cancel.setBounds (btns.removeFromRight (100));
+    def.setBounds (btns.removeFromLeft (90));
+    info.setBounds (a);
+}
+
+void PresetParamsDialog::show (juce::Component* parent, const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done)
+{
+    auto* content = new PresetParamsDialog (start, done);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (content);
+    o.dialogTitle = u8 ("Parâmetros dos presets");
+    o.componentToCentreAround = parent;
+    o.dialogBackgroundColour = palOf (*parent).bg;
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    if (auto* w = o.launchAsync())
+        w->setLookAndFeel (&parent->getLookAndFeel());
 }
