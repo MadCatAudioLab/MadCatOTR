@@ -1,11 +1,11 @@
 #include "Targets.h"
+#include "I18n.h"
 
 namespace targets
 {
 
 namespace
 {
-    juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 }
 
 const std::vector<Target>& all()

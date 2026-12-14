@@ -1,4 +1,5 @@
 #include "EqGraph.h"
+#include "I18n.h"
 
 namespace
 {
@@ -9,9 +10,9 @@ namespace
 EqGraph::EqGraph()
 {
     setRepaintsOnMouseActivity (false);
-    setTooltip (juce::String::fromUTF8 ("Arraste um ponto: na horizontal muda a frequência, na vertical o ganho.\n"
-                "Roda do mouse sobre o ponto = Q.  Duplo clique no ponto = ganho 0.\n"
-                "Duplo clique no vazio = nova banda.  Clique direito = mais opções."));
+    setTooltip (u8 ("Arraste um ponto: na horizontal muda a frequência, na vertical o ganho.\n")
+                + u8 ("Roda do mouse sobre o ponto = Q.  Duplo clique no ponto = ganho 0.\n")
+                + u8 ("Duplo clique no vazio = nova banda.  Clique direito = mais opções."));
 }
 
 const Palette& EqGraph::pal() const
@@ -257,7 +258,7 @@ void EqGraph::paint (juce::Graphics& g)
     g.setFont (MadCatLookAndFeel::uiFont (11.0f));
     float ty = a.getY() + 3;
     g.setColour (c.mut);
-    juce::String t1 = eqOn ? title : "EQ desligado (bypass)";
+    juce::String t1 = eqOn ? title : u8 ("EQ desligado (bypass)");
     g.drawText (t1, juce::Rectangle<float> (a.getX() + 6, ty, a.getWidth() - 60, 14), juce::Justification::centredLeft);
 
     if (juce::isPositiveAndBelow (selected, (int) preset->bands.size()))
@@ -267,8 +268,8 @@ void EqGraph::paint (juce::Graphics& g)
         t2 << (selected + 1) << ": " << eq::typeName (b.type) << "  " << juce::String (b.fc, b.fc < 100 ? 1 : 0) << " Hz  ";
         if (eq::typeHasGain (b.type)) t2 << (b.gain > 0 ? "+" : "") << juce::String (b.gain, 1) << " dB  ";
         t2 << "Q " << juce::String (b.q, 2);
-        if (! b.enabled) t2 << "  (desligada)";
-        if (b.fc >= rate / 2) t2 << "  (acima de " << juce::String (rate / 2000.0, 1) << " kHz: sem efeito nesta taxa)";
+        if (! b.enabled) t2 << u8 ("  (desligada)");
+        if (b.fc >= rate / 2) t2 << u8 ("  (acima de ") << juce::String (rate / 2000.0, 1) << u8 (" kHz: sem efeito nesta taxa)");
         g.setColour (c.fg);
         g.drawText (t2, juce::Rectangle<float> (a.getX() + 6, ty + 14, a.getWidth() - 12, 14), juce::Justification::centredLeft);
     }

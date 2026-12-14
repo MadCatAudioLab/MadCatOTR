@@ -1,0 +1,103 @@
+# MadCatOTR development
+
+🌐 **English** | [Português](DESENVOLVIMENTO.md)
+
+A guide to changing the app with confidence. If you are about to change something, start with the "Where to change" table.
+
+## How the app works
+
+MadCatOTR **does not process audio**. It builds Equalizer APO's configuration text and writes it to
+`<APO config folder>\MadCatOTR.txt`. APO's `config.txt` gets one line, `Include: MadCatOTR.txt`
+(with a backup of the original). APO notices the file changed and reloads it by itself, so every edit is heard immediately.
+
+```
+ UI (JUCE)  ──>  Preset (bands, preamp, GraphicEQ, IRs)  ──>  APO text  ──>  MadCatOTR.txt  ──>  Equalizer APO
+     ▲                          │
+     └──── graph: same filter formulas as APO (EqCore)
+```
+
+## Layout
+
+| Folder / file | What it is |
+|---|---|
+| `Source/EqCore.*` | EQ core in plain C++ (no JUCE): filter types, formulas identical to APO's, reading and writing the APO/AutoEQ/Wavelet formats. |
+| `Source/Squig.*` | Auto EQ, smoothing and normalization engine (line-by-line port of the squig.link code used in MadCatEQ). Plain C++. |
+| `Source/FrCurve.*` | Reading FR files (txt/csv), L/R averaging. |
+| `Source/Targets.*` | Target list (from `Resources/targets.json`), brands, ready-made presets and the EasyEQ table. |
+| `Source/AutoEqService.*` | Connects the engine to the UI: background calculation of target presets, manual Auto EQ, EasyEQ. |
+| `Source/ApoBridge.*` | Everything that touches Equalizer APO: finding the folder, writing, Include, backup, disabling other lines, uninstall. |
+| `Source/ApoElevate_win.cpp` | Asks for UAC once to unlock the APO folder (only if the installer did not already). |
+| `Source/IrStore.*` | IRs: stores the `.wav` files, converts them to the device sample rate and builds the `Convolution:` lines. |
+| `Source/PresetStore.*` | State saved in `%APPDATA%\MadCatOTR\state.json` (presets, FR, options, language). |
+| `Source/MainComponent.*` | Main window: preset list, tabs, buttons, import/export. |
+| `Source/EqGraph.*`, `BandList.*`, `Panels.*` | Graph, band table, Auto EQ / EasyEQ / IR tabs. |
+| `Source/I18n.*` | Languages: Portuguese in the code, a dictionary for English. The language follows Windows and can be switched from the gear menu. |
+| `Source/Theme.*` | Colors (light/dark), fonts, icons and control drawing. |
+| `Resources/` | Cat (background), icon, targets. Files here are embedded in the `.exe` via `juce_add_binary_data` in `CMakeLists.txt`. |
+| `Tests/` | Core tests and checks against APO and against MadCatEQ. |
+| `installer/MadCatOTR.iss` | Installer (Inno Setup). |
+| `.github/workflows/build.yml` | Automatic Windows build, installer, `.zip` and Release. |
+
+## Where to change
+
+| I want to… | File |
+|---|---|
+| Add/update targets | `Resources/targets.json` (list of `{g: brand, n: name, v: 480 dB values}` on the `Squig::fValues()` grid). |
+| Change brands, order or ready-made presets | `Source/Targets.cpp` (`brands()`, RAW presets). |
+| Change default Auto EQ constraints | `Source/AutoEqService.cpp` (`presetsDefault`, `squigDefault`, `autoEqDefault`). |
+| Change EasyEQ (regions, styles, ranges) | `Source/Targets.cpp` (`easyEq()`). |
+| Change colors or fonts | `Source/Theme.cpp` (`Palette::light/dark`). |
+| Change UI text / translations | Texts are written in Portuguese in the code, always inside `u8 ("...")`. English lives in the dictionary in `Source/I18n.cpp` (Portuguese → English). New text: write it with `u8 ("...")` and add the line to the dictionary. Without `u8` the text is not translated and, if it has accents, JUCE asserts in Debug. |
+| A new filter type | `EqCore.h` (`Type` enum), `EqCore.cpp` (`coefsFor`, names, read/write) and a test in `Tests/EqTests.cpp` + `Tests/check_apo.py`. |
+| Something new in the text sent to APO | `MainComponent::applyToApo` builds the order: Preamp, IRs, filters. |
+
+## Build
+
+**Windows** (the app's target): Visual Studio 2022 with *Desktop development with C++* and CMake 3.22+.
+
+```bat
+build.bat
+```
+
+or by hand:
+
+```bat
+cmake -B build -A x64
+cmake --build build --config Release
+build\Release\eq_tests.exe
+```
+
+The `.exe` ends up in `build\MadCatOTR_artefacts\Release\MadCatOTR.exe`. The first time, CMake downloads JUCE 9.0.7 by itself
+(or use a local copy with `-DMADCAT_JUCE_DIR=C:/path/JUCE`). The Visual C++ runtime is linked in: the `.exe` runs on its own.
+
+**Linux** (handy for UI work): the app builds and runs; without APO it writes to a simulation folder
+(`~/MadCatOTR-APO-sim`, or the folder in the `MADCATOTR_APO_DIR` variable). Ubuntu dependencies:
+`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libfreetype-dev libfontconfig1-dev libasound2-dev libgl1-mesa-dev`.
+
+## Tests
+
+- `eq_tests`: filter formulas, reading the APO/AutoEQ/Wavelet formats, text round trip.
+- `eq_tests --dump | python3 Tests/check_apo.py`: compares the app's curve with an independent reimplementation of APO (difference must be < 1e-6 dB).
+- `Tests/squig_compare.js` + `Tests/SquigCli.cpp` + `Tests/squig_diff.py`: compare the C++ Auto EQ with MadCatEQ's JavaScript
+  (`node Tests/squig_compare.js MadCatEQ.html Resources/targets.json out/`, then run `SquigCli` on each case and `squig_diff.py`). Use them when you change `Squig.cpp`.
+
+The first two run on GitHub on every push.
+
+## Releasing a version
+
+1. Change `project(MadCatOTR VERSION x.y.z)` in `CMakeLists.txt`.
+2. Commit, create the tag and push: `git tag v0.1.1 && git push origin main --tags`.
+3. GitHub Actions builds, produces `MadCatOTR-x.y.z-setup.exe` and `MadCatOTR-x.y.z-portatil.zip` and publishes the Release (marked as pre-release while in the test phase; remove that flag in `build.yml` when the test phase ends).
+
+Without a tag, every push also produces the files: they are in the run, *Actions* tab, under *Artifacts*.
+
+## Cautions
+
+- **Never** write APO's `config.txt` directly: use `ApoBridge`, which makes a backup, keeps the file's encoding and writes atomically.
+- The graph can only be trusted while `EqCore` matches APO. Any change there must pass `check_apo.py`.
+- The sample rate chosen in the app must be the device's rate in Windows: APO calculates the filters at that rate and IRs are converted to it.
+
+## Next phases (from the plan)
+
+- Phase 2: room simulation (room IRs, which already go in through the IR tab).
+- Android: `EqCore` and `Squig` are plain C++ and can be reused in the Android app's DSP.

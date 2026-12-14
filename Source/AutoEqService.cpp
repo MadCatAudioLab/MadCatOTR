@@ -1,4 +1,5 @@
 #include "AutoEqService.h"
+#include "I18n.h"
 
 namespace
 {
@@ -218,14 +219,14 @@ eq::Preset manual (const FrData& fr, const std::vector<double>& tg, const juce::
                    const AqConstraints& c, const NvOverride& nvo, juce::String& error)
 {
     eq::Preset p;
-    if (fr.empty()) { error = "Carregue a FR do seu fone primeiro."; return p; }
-    if (tg.size() != squig::fValues().size()) { error = "Escolha ou carregue um target."; return p; }
+    if (fr.empty()) { error = u8 ("Carregue a FR do seu fone primeiro."); return p; }
+    if (tg.size() != squig::fValues().size()) { error = u8 ("Escolha ou carregue um target."); return p; }
 
     const auto nv = nvo.apply (targets::nvDefault()).n;
     const auto frC = curveWithOffset (fr.grid, nv);
     const auto tgC = curveWithOffset (tg, nv);
     const auto fl = squig::autoeq (frC, tgC, c.bands, c.toConfig());
-    if (fl.empty()) { error = juce::String::fromUTF8 ("O Auto EQ não encontrou o que corrigir dentro das restrições."); return p; }
+    if (fl.empty()) { error = u8 ("O Auto EQ não encontrou o que corrigir dentro das restrições."); return p; }
 
     p.name = (targetName + " AutoEQ").toStdString();
     p.bands = toBands (fl);
@@ -237,9 +238,9 @@ eq::Preset easy (const FrData& fr, const targets::EzOption& o, bool rig5128, con
                  bool add, juce::String& info, juce::String& error)
 {
     eq::Preset p;
-    if (fr.empty()) { error = "Carregue a FR do seu fone primeiro."; return p; }
+    if (fr.empty()) { error = u8 ("Carregue a FR do seu fone primeiro."); return p; }
     const auto* t = rig5128 ? targets::find (o.g5128, o.t5128) : targets::find (o.g711, o.t711);
-    if (t == nullptr) { error = juce::String::fromUTF8 ("Target do EasyEQ não encontrado."); return p; }
+    if (t == nullptr) { error = u8 ("Target do EasyEQ não encontrado."); return p; }
 
     const auto& fv = squig::fValues();
     // Somar: parte da FR já equalizada pelas bandas atuais
@@ -253,7 +254,7 @@ eq::Preset easy (const FrData& fr, const targets::EzOption& o, bool rig5128, con
     for (size_t i = 0; i < fv.size(); ++i)
         if (fv[i] >= 60 && fv[i] <= 4000 && std::isfinite (frC[i].second) && std::isfinite (t->v[i]))
             s.push_back ({ fv[i], frC[i].second - t->v[i] });
-    if (s.size() < 2) { error = juce::String::fromUTF8 ("O EasyEQ não conseguiu alinhar o target à FR."); return p; }
+    if (s.size() < 2) { error = u8 ("O EasyEQ não conseguiu alinhar o target à FR."); return p; }
     S best { 0, 0 };
     double bestM = 1e300;
     for (auto& c : s)
@@ -279,12 +280,12 @@ eq::Preset easy (const FrData& fr, const targets::EzOption& o, bool rig5128, con
     cfg.autoEQRange[0] = r0; cfg.autoEQRange[1] = r1;
 
     const auto fl = squig::autoeq (frC, tgC, 5, cfg);
-    if (fl.empty()) { error = juce::String::fromUTF8 ("O EasyEQ não encontrou o que corrigir nessa região."); return p; }
+    if (fl.empty()) { error = u8 ("O EasyEQ não encontrou o que corrigir nessa região."); return p; }
 
     p.bands = add ? base : std::vector<eq::Band>();
     for (auto& b : toBands (fl)) p.bands.push_back (b);
     p.preamp = eq::autoPreamp (p, 48000.0);
-    info = juce::String (fl.size()) + " bandas, " + juce::String (juce::roundToInt (r0)) + "-" + juce::String (juce::roundToInt (r1))
+    info = juce::String (fl.size()) + u8 (" bandas, ") + juce::String (juce::roundToInt (r0)) + "-" + juce::String (juce::roundToInt (r1))
          + " Hz, target " + (rig5128 ? o.t5128 : o.t711);
     return p;
 }

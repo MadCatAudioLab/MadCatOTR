@@ -1,4 +1,5 @@
 #include "ApoBridge.h"
+#include "I18n.h"
 
 #if JUCE_WINDOWS
 bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode);   // ApoElevate_win.cpp
@@ -61,7 +62,7 @@ juce::File ApoBridge::findConfigDir()
     if (! d.getChildFile ("config.txt").existsAsFile())
     {
         d.createDirectory();
-        d.getChildFile ("config.txt").replaceWithText (juce::String::fromUTF8 ("# simulação do config.txt do Equalizer APO\nPreamp: 0 dB\n"));
+        d.getChildFile ("config.txt").replaceWithText (u8 ("# simulação do config.txt do Equalizer APO\nPreamp: 0 dB\n"));
     }
     return d;
    #endif
@@ -83,7 +84,7 @@ ApoBridge::Status ApoBridge::refresh()
 
     if (! s.installed)
     {
-        s.error = juce::String::fromUTF8 ("Equalizer APO não encontrado em ") + s.configDir.getFullPathName();
+        s.error = u8 ("Equalizer APO não encontrado em ") + s.configDir.getFullPathName();
         st = s;
         return st;
     }
@@ -117,12 +118,12 @@ bool ApoBridge::writeAtomically (const juce::File& f, const juce::String& text, 
     juce::TemporaryFile tmp (f, juce::TemporaryFile::useHiddenFile);
     if (! tmp.getFile().replaceWithData (data.getData(), data.getSize()))
     {
-        error = juce::String::fromUTF8 ("Não foi possível gravar em ") + f.getParentDirectory().getFullPathName();
+        error = u8 ("Não foi possível gravar em ") + f.getParentDirectory().getFullPathName();
         return false;
     }
     if (! tmp.overwriteTargetFileWithTemporary())
     {
-        error = juce::String::fromUTF8 ("Não foi possível substituir ") + f.getFullPathName();
+        error = u8 ("Não foi possível substituir ") + f.getFullPathName();
         return false;
     }
     return true;
@@ -133,7 +134,7 @@ bool ApoBridge::writeEq (const juce::String& apoText, juce::String& error)
     if (! st.installed) { error = st.error; return false; }
 
     juce::String text;
-    text << juce::String::fromUTF8 ("# MadCatOTR: arquivo gerado pelo app. Não edite à mão: ele é regravado a cada mudança.") << eol()
+    text << u8 ("# MadCatOTR: arquivo gerado pelo app. Não edite à mão: ele é regravado a cada mudança.") << eol()
          << juce::StringArray::fromLines (apoText).joinIntoString (eol());
     return writeAtomically (ourFile(), text, error);
 }
@@ -143,7 +144,7 @@ bool ApoBridge::makeBackupOnce (juce::String& error)
     if (backupFile().existsAsFile()) return true;
     if (! configFile().copyFileTo (backupFile()))
     {
-        error = juce::String::fromUTF8 ("Não foi possível fazer o backup do config.txt.");
+        error = u8 ("Não foi possível fazer o backup do config.txt.");
         return false;
     }
     return true;
@@ -194,7 +195,7 @@ bool ApoBridge::disableOthers (juce::String& error)
 
 bool ApoBridge::restoreBackup (juce::String& error)
 {
-    if (! hasBackup()) { error = juce::String::fromUTF8 ("Não há backup do config.txt feito pelo app."); return false; }
+    if (! hasBackup()) { error = u8 ("Não há backup do config.txt feito pelo app."); return false; }
     const auto text = backupFile().loadFileAsString();
     if (! writeAtomically (configFile(), text, error)) return false;
     backupFile().deleteFile();
@@ -208,19 +209,19 @@ bool ApoBridge::grantWriteAccess (juce::String& error)
     unsigned long code = 1;
     if (! madcatRunElevatedGrant (st.configDir.getFullPathName().toWideCharPointer(), code))
     {
-        error = juce::String::fromUTF8 ("A permissão não foi concedida (o pedido de administrador foi cancelado?).");
+        error = u8 ("A permissão não foi concedida (o pedido de administrador foi cancelado?).");
         return false;
     }
     if (code != 0)
     {
-        error = "O icacls terminou com erro " + juce::String ((int) code) + ".";
+        error = u8 ("O icacls terminou com erro ") + juce::String ((int) code) + ".";
         return false;
     }
     refresh();
-    if (! st.writable) { error = juce::String::fromUTF8 ("A pasta continua sem permissão de escrita."); return false; }
+    if (! st.writable) { error = u8 ("A pasta continua sem permissão de escrita."); return false; }
     return true;
    #else
-    error = juce::String::fromUTF8 ("Só no Windows.");
+    error = u8 ("Só no Windows.");
     return false;
    #endif
 }

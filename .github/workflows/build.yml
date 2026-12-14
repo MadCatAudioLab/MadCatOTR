@@ -83,9 +83,16 @@ jobs:
         with:
           files: dist/*
           prerelease: true
-          name: MadCatOTR ${{ steps.ver.outputs.version }} (versão de testes)
+          name: MadCatOTR ${{ steps.ver.outputs.version }} (test version / versão de testes)
           body: |
-            Versão inicial de testes. Pode ter bugs: se algo falhar, abra uma issue com o que você fez e um print.
+            **Initial test version.** It may have bugs: if something fails, open an issue describing what you did and a screenshot.
+
+            **Install:** download `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` and run it (Equalizer APO must be installed).
+            **Without installing:** download the portable `.zip`, extract it and open `MadCatOTR.exe`.
+
+            ---
+
+            **Versão inicial de testes.** Pode ter bugs: se algo falhar, abra uma issue com o que você fez e um print.
 
             **Instalar:** baixe `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` e execute (precisa do Equalizer APO instalado).
             **Sem instalar:** baixe o `.zip` portátil, extraia e abra `MadCatOTR.exe`.

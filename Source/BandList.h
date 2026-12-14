@@ -2,6 +2,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "I18n.h"
 #include "EqCore.h"
 
 class NumberField : public juce::TextEditor
@@ -69,5 +70,5 @@ private:
     juce::Viewport view;
     juce::Component content;
     juce::OwnedArray<BandRow> rows;
-    juce::TextButton add { "Banda" };
+    juce::TextButton add { u8 ("Banda") };
 };

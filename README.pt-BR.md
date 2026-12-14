@@ -1,0 +1,43 @@
+<p align="center"><img src="Resources/icon.png" width="96" alt="MadCatOTR"></p>
+
+# MadCatOTR
+
+🌐 [English](README.md) | **Português**
+
+**OTR = On the Roof.** Equalizador nativo para Windows que usa o [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) para processar o áudio do sistema inteiro, com o Auto EQ, os targets e o visual do [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
+
+> ⚠️ **Versão inicial de testes (0.1.0).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
+
+## Instalar
+
+1. Instale o **Equalizer APO** e, no *Configurator* que abre no fim, marque o seu fone ou saída de áudio. Reinicie o PC.
+2. Baixe o **`MadCatOTR-…-setup.exe`** na página de [Releases](../../releases) e execute.
+3. Abra o MadCatOTR e clique em **Ativar no Equalizer APO**. Pronto: cada mudança no app já soa na hora.
+
+O instalador avisa se o Equalizer APO estiver faltando e já libera a pasta do APO para o app gravar sem pedir permissão de administrador. Prefere não instalar? Baixe o `.zip` portátil da mesma página, extraia e abra o `MadCatOTR.exe`.
+
+Para desinstalar, use *Adicionar ou remover programas* do Windows: o app sai do `config.txt` do APO e as linhas que ele desativou voltam a valer.
+
+## O que tem
+
+- **EQ paramétrico (PEQ)** com até 31 bandas: PK, shelves (LSC/HSC e LS/HS), LP/HP, notch, all-pass e band-pass. Gráfico interativo (arrastar, roda do mouse = Q, duplo clique, clique direito).
+- **Curva igual à do APO:** o gráfico usa exatamente as mesmas fórmulas de filtro do Equalizer APO (conferido ponto a ponto contra o código do APO; diferença < 0,000001 dB).
+- **Arquivos Wavelet (GraphicEQ) e PEQ** do AutoEQ, Squiglink e APO: importar e exportar.
+- **FR do fone + targets:** carregue a medição (uma ou várias, L/R são promediadas) e veja o fone, o target e o resultado com EQ.
+- **Auto EQ do MadCatEQ:** presets por target de cada marca calculados automaticamente para o seu fone, Auto EQ manual com restrições e normalização, e EasyEQ por região (subs, graves, médios, voz). O motor é o mesmo do MadCatEQ portado para C++ e dá resultados idênticos.
+- **IR (convolução):** carregue respostas ao impulso `.wav`; o app converte para a taxa do seu dispositivo e manda para o APO.
+- Presets salvos, preamp automático contra clipping, tema claro e escuro, português e inglês.
+
+## Para quem vai mexer no código
+
+Tudo para alterar, compilar e lançar versões está em **[docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md)**. O resumo:
+
+- **Compilar no Windows:** Visual Studio 2022 (com *Desenvolvimento para desktop com C++*) + CMake, depois rode `build.bat`.
+- **Cada push** no GitHub compila o app no Windows, roda os testes e gera o instalador e o `.zip` (aba *Actions*).
+- **Lançar versão:** mude a versão no `CMakeLists.txt`, crie a tag `vX.Y.Z` e envie. A Release sai sozinha com os arquivos.
+
+## Créditos e licenças
+
+- Feito com [JUCE](https://juce.com) (licença AGPLv3 ou comercial, incluindo a gratuita *Starter*).
+- Motor de Auto EQ e suavização vindos do [squig.link / graphtool](https://github.com/squiglink) (BSD Zero Clause), via MadCatEQ.
+- Processamento de áudio pelo [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (GPL), instalado à parte.

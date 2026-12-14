@@ -2,6 +2,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "I18n.h"
 #include "AutoEqService.h"
 #include "BandList.h"
 #include "IrStore.h"
@@ -75,7 +76,7 @@ private:
 
     // esquerda: Auto EQ manual
     juce::ComboBox target, constraints;
-    juce::TextButton loadTg { "Carregar target" }, run { "Gerar Auto EQ" };
+    juce::TextButton loadTg { u8 ("Carregar target") }, run { u8 ("Gerar Auto EQ") };
     Switch mLs, mHs;
     NumberField mN, mF0, mF1, mG0, mG1, mQ0, mQ1;
     // direita: presets dos targets
@@ -83,7 +84,7 @@ private:
     Switch pLs, pHs;
     Segmented nvMode { { "dB", "Hz" } };
     OptField nvDb, nvHz, nvSm, nvY;
-    juce::TextButton nvAuto { "Auto" }, recalc { "Recalcular presets" };
+    juce::TextButton nvAuto { "Auto" }, recalc { u8 ("Recalcular presets") };
     juce::Label status;
     juce::OwnedArray<Caption> caps;
     juce::String mode = "def", fileTgName;
@@ -113,9 +114,9 @@ private:
     void fillOptions (const juce::String& keep);
     juce::ComboBox areaBox, optBox;
     Segmented rig { { "711", "5128" } };
-    Switch addSw { juce::String::fromUTF8 ("Mantém as bandas atuais e acrescenta até 5 bandas do EasyEQ.") };
+    Switch addSw { u8 ("Mantém as bandas atuais e acrescenta até 5 bandas do EasyEQ.") };
     juce::Label info, freeInfo;
-    juce::TextButton run { "Gerar EasyEQ" };
+    juce::TextButton run { u8 ("Gerar EasyEQ") };
     juce::OwnedArray<Caption> caps;
 };
 
@@ -145,6 +146,6 @@ private:
     juce::OwnedArray<Row> rows;
     juce::Viewport view;
     juce::Component content;
-    juce::TextButton add { "Adicionar IR (.wav)" };
+    juce::TextButton add { u8 ("Adicionar IR (.wav)") };
     juce::Label note;
 };

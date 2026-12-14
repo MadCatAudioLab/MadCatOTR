@@ -1,4 +1,5 @@
 #include "IrStore.h"
+#include "I18n.h"
 #include "PresetStore.h"
 
 namespace
@@ -14,9 +15,9 @@ namespace
     bool readAll (const juce::File& f, juce::AudioBuffer<float>& buf, double& rate, juce::String& error)
     {
         std::unique_ptr<juce::AudioFormatReader> r (formats().createReaderFor (f));
-        if (r == nullptr) { error = juce::String::fromUTF8 ("Não foi possível ler ") + f.getFileName() + " (use .wav)."; return false; }
-        if (r->lengthInSamples <= 0 || r->lengthInSamples > (juce::int64) (juce::jmax (8000.0, r->sampleRate) * 60.0)) { error = f.getFileName() + juce::String::fromUTF8 (": duração inválida (máx. 60 s)."); return false; }
-        if (r->numChannels < 1 || r->numChannels > 8) { error = f.getFileName() + juce::String::fromUTF8 (": número de canais não suportado."); return false; }
+        if (r == nullptr) { error = u8 ("Não foi possível ler ") + f.getFileName() + u8 (" (use .wav)."); return false; }
+        if (r->lengthInSamples <= 0 || r->lengthInSamples > (juce::int64) (juce::jmax (8000.0, r->sampleRate) * 60.0)) { error = f.getFileName() + u8 (": duração inválida (máx. 60 s)."); return false; }
+        if (r->numChannels < 1 || r->numChannels > 8) { error = f.getFileName() + u8 (": número de canais não suportado."); return false; }
         buf.setSize ((int) r->numChannels, (int) r->lengthInSamples);
         r->read (&buf, 0, (int) r->lengthInSamples, 0, true, true);
         rate = r->sampleRate;
@@ -71,7 +72,7 @@ IrItem import (const juce::File& wav, juce::String& error)
     it.name = wav.getFileNameWithoutExtension().substring (0, 60);
     storeDir().createDirectory();
     auto dst = storeDir().getChildFile (it.id + "_" + juce::File::createLegalFileName (wav.getFileName()));
-    if (! wav.copyFileTo (dst)) { error = juce::String::fromUTF8 ("Não foi possível copiar ") + wav.getFileName(); return {}; }
+    if (! wav.copyFileTo (dst)) { error = u8 ("Não foi possível copiar ") + wav.getFileName(); return {}; }
     it.file = dst.getFullPathName();
     it.sourceRate = rate;
     it.channels = buf.getNumChannels();
@@ -116,20 +117,20 @@ juce::String prepareForApo (const IrItem& ir, const juce::File& apoDir, double r
     }
     dst.applyGain (juce::Decibels::decibelsToGain ((float) ir.gainDb));
 
-    if (! sub.createDirectory()) { error = juce::String::fromUTF8 ("Não foi possível criar ") + sub.getFullPathName(); return {}; }
+    if (! sub.createDirectory()) { error = u8 ("Não foi possível criar ") + sub.getFullPathName(); return {}; }
     // remove versões antigas desta IR (outra taxa ou ganho)
     for (auto& f : sub.findChildFiles (juce::File::findFiles, false, ir.id + "_*.wav"))
         f.deleteFile();
 
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::FileOutputStream> (out);
-    if (static_cast<juce::FileOutputStream*> (os.get())->failedToOpen()) { error = juce::String::fromUTF8 ("Sem permissão para gravar em ") + sub.getFullPathName(); return {}; }
+    if (static_cast<juce::FileOutputStream*> (os.get())->failedToOpen()) { error = u8 ("Sem permissão para gravar em ") + sub.getFullPathName(); return {}; }
     auto writer = wav.createWriterFor (os, juce::AudioFormatWriterOptions{}
                                               .withSampleRate (rate)
                                               .withNumChannels (dst.getNumChannels())
                                               .withBitsPerSample (32)
                                               .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
-    if (writer == nullptr) { error = juce::String::fromUTF8 ("Não foi possível gravar o .wav."); return {}; }
+    if (writer == nullptr) { error = u8 ("Não foi possível gravar o .wav."); return {}; }
     writer->writeFromAudioSampleBuffer (dst, 0, dst.getNumSamples());
     writer.reset();
     return rel;

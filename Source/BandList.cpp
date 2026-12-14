@@ -1,4 +1,5 @@
 #include "BandList.h"
+#include "I18n.h"
 #include "Theme.h"
 
 static const Palette& palOf (juce::Component& c)
@@ -75,7 +76,7 @@ BandRow::BandRow()
     num.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (num);
 
-    on.setTooltip ("Liga ou desliga esta banda.");
+    on.setTooltip (u8 ("Liga ou desliga esta banda."));
     addAndMakeVisible (on);
 
     int id = 1;
@@ -84,16 +85,16 @@ BandRow::BandRow()
         juce::String label = eq::typeName (t);
         switch (t)
         {
-            case eq::Type::PK:  label = "PK (pico)"; break;
-            case eq::Type::LSC: label = "LSC (shelf grave)"; break;
-            case eq::Type::HSC: label = "HSC (shelf agudo)"; break;
-            case eq::Type::LS:  label = "LS (shelf grave, canto)"; break;
-            case eq::Type::HS:  label = "HS (shelf agudo, canto)"; break;
-            case eq::Type::LP:  label = "LP (passa-baixas)"; break;
-            case eq::Type::HP:  label = "HP (passa-altas)"; break;
-            case eq::Type::NO:  label = "NO (notch)"; break;
-            case eq::Type::AP:  label = "AP (all-pass)"; break;
-            case eq::Type::BP:  label = "BP (passa-banda)"; break;
+            case eq::Type::PK:  label = u8 ("PK (pico)"); break;
+            case eq::Type::LSC: label = u8 ("LSC (shelf grave)"); break;
+            case eq::Type::HSC: label = u8 ("HSC (shelf agudo)"); break;
+            case eq::Type::LS:  label = u8 ("LS (shelf grave, canto)"); break;
+            case eq::Type::HS:  label = u8 ("HS (shelf agudo, canto)"); break;
+            case eq::Type::LP:  label = u8 ("LP (passa-baixas)"); break;
+            case eq::Type::HP:  label = u8 ("HP (passa-altas)"); break;
+            case eq::Type::NO:  label = u8 ("NO (notch)"); break;
+            case eq::Type::AP:  label = u8 ("AP (all-pass)"); break;
+            case eq::Type::BP:  label = u8 ("BP (passa-banda)"); break;
         }
         type.addItem (label, id++);
     }
@@ -110,7 +111,7 @@ BandRow::BandRow()
 
     del.getProperties().set ("round", true);
     del.getProperties().set ("icon", "x");
-    del.setTooltip ("Remover a banda.");
+    del.setTooltip (u8 ("Remover a banda."));
     addAndMakeVisible (del);
 }
 
@@ -171,7 +172,7 @@ BandList::BandList()
     addAndMakeVisible (view);
 
     add.getProperties().set ("icon", "plus");
-    add.setTooltip (juce::String::fromUTF8 ("Acrescentar uma banda PK em 1 kHz (ou dê duplo clique no gráfico)."));
+    add.setTooltip (u8 ("Acrescentar uma banda PK em 1 kHz (ou dê duplo clique no gráfico)."));
     add.onClick = [this] { if (onAdd) onAdd(); };
     addAndMakeVisible (add);
 }
@@ -272,13 +273,13 @@ void BandList::paint (juce::Graphics& g)
     g.setColour (p.fg);
     auto r = getLocalBounds().removeFromTop (headH).withTrimmedRight (rows.size() * rowH > view.getHeight() ? 10 : 0);
     g.drawText ("#", r.removeFromLeft (28), juce::Justification::centred);
-    g.drawText ("Ligada", r.removeFromLeft (44), juce::Justification::centred);
+    g.drawText (u8 ("Ligada"), r.removeFromLeft (44), juce::Justification::centred);
     r.removeFromLeft (4);
     r.removeFromRight (r.getHeight() + 10 + 6);
     const int w = (r.getWidth() - 3 * 6) / 4;
-    g.drawText ("Tipo", r.removeFromLeft (w + 20).withTrimmedLeft (6), juce::Justification::centredLeft); r.removeFromLeft (6);
+    g.drawText (u8 ("Tipo"), r.removeFromLeft (w + 20).withTrimmedLeft (6), juce::Justification::centredLeft); r.removeFromLeft (6);
     const int w2 = (r.getWidth() - 2 * 6) / 3;
-    g.drawText ("Freq (Hz)", r.removeFromLeft (w2), juce::Justification::centred); r.removeFromLeft (6);
-    g.drawText ("Ganho (dB)", r.removeFromLeft (w2), juce::Justification::centred); r.removeFromLeft (6);
+    g.drawText (u8 ("Freq (Hz)"), r.removeFromLeft (w2), juce::Justification::centred); r.removeFromLeft (6);
+    g.drawText (u8 ("Ganho (dB)"), r.removeFromLeft (w2), juce::Justification::centred); r.removeFromLeft (6);
     g.drawText ("Q", r, juce::Justification::centred);
 }

@@ -1,4 +1,5 @@
 #include "PresetStore.h"
+#include "I18n.h"
 
 namespace store
 {
@@ -95,6 +96,7 @@ AppState load()
     s.eqOn = (bool) v.getProperty ("eqOn", true);
     s.graphRate = juce::jlimit (8000.0, 768000.0, (double) v.getProperty ("graphRate", 48000.0));
     s.theme = v.getProperty ("theme", "system").toString();
+    s.lang = v.getProperty ("lang", "").toString();
     auto grid = [] (const juce::var& g)
     {
         std::vector<double> out;
@@ -142,6 +144,7 @@ bool save (const AppState& s)
     o->setProperty ("eqOn", s.eqOn);
     o->setProperty ("graphRate", s.graphRate);
     o->setProperty ("theme", s.theme);
+    o->setProperty ("lang", s.lang);
     auto grid = [] (const std::vector<double>& g) { juce::Array<juce::var> a; for (double d : g) a.add (std::round (d * 1000.0) / 1000.0); return a; };
     o->setProperty ("frName", s.fr.name);
     o->setProperty ("frGrid", grid (s.fr.grid));
@@ -185,3 +188,17 @@ bool save (const AppState& s)
 }
 
 } // namespace store
+
+namespace store
+{
+void applyLanguage (const juce::String& lang)
+{
+    i18n::setEnglish (lang == "en" || (lang != "pt" && ! i18n::systemPrefersPortuguese()));
+}
+
+juce::String savedLanguage()
+{
+    const auto v = juce::JSON::parse (stateFile());
+    return v.getProperty ("lang", "").toString();
+}
+}

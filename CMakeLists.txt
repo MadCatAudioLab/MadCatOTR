@@ -58,7 +58,8 @@ target_sources(MadCatOTR PRIVATE
     Source/Targets.cpp
     Source/AutoEqService.cpp
     Source/IrStore.cpp
-    Source/Panels.cpp)
+    Source/Panels.cpp
+    Source/I18n.cpp)
 
 target_compile_definitions(MadCatOTR PRIVATE
     JUCE_WEB_BROWSER=0

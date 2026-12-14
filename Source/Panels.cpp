@@ -1,8 +1,8 @@
 #include "Panels.h"
+#include "I18n.h"
 
 namespace
 {
-    juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
     const Palette& palOf (const juce::Component& c) { return static_cast<MadCatLookAndFeel&> (c.getLookAndFeel()).palette(); }
 
     void setupNum (NumberField& f, double mn, double mx, double step)
@@ -111,7 +111,7 @@ AutoEqPanel::AutoEqPanel()
             ++id;
         }
     }
-    target.setTextWhenNothingSelected ("Escolha um target");
+    target.setTextWhenNothingSelected (u8 ("Escolha um target"));
     target.onChange = [this]
     {
         if (filling) return;
@@ -127,7 +127,7 @@ AutoEqPanel::AutoEqPanel()
     constraints.addItem ("Default (squiglink)", 1);
     constraints.addItem ("Auto EQ", 2);
     constraints.addItem ("MadCat (presets)", 3);
-    constraints.addItem ("Custom", 4);
+    constraints.addItem (u8 ("Custom"), 4);
     constraints.onChange = [this]
     {
         if (filling) return;
@@ -296,8 +296,8 @@ void AutoEqPanel::paint (juce::Graphics& g)
     const auto& p = palOf (*this);
     g.setColour (p.fg);
     g.setFont (MadCatLookAndFeel::uiFont (13.5f, true));
-    g.drawText ("Auto EQ com um target", leftArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
-    g.drawText ("Presets dos targets", rightArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
+    g.drawText (u8 ("Auto EQ com um target"), leftArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
+    g.drawText (u8 ("Presets dos targets"), rightArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
 }
 
 void AutoEqPanel::resized()
@@ -414,7 +414,7 @@ void AutoEqPanel::resized()
 EasyEqPanel::EasyEqPanel()
 {
     int id = 1;
-    for (auto& a : targets::easyEq()) areaBox.addItem (a.name, id++);
+    for (auto& a : targets::easyEq()) areaBox.addItem (u8 (a.name), id++);
     areaBox.onChange = [this] { fillOptions ({}); if (onChanged) onChanged(); };
     optBox.onChange = [this] { if (onChanged) onChanged(); };
     rig.onChange = [this] (int) { if (onChanged) onChanged(); };
@@ -428,7 +428,7 @@ EasyEqPanel::EasyEqPanel()
     for (juce::Component* c : { (juce::Component*) &areaBox, (juce::Component*) &optBox, (juce::Component*) &rig,
                                  (juce::Component*) &addSw, (juce::Component*) &info, (juce::Component*) &freeInfo, (juce::Component*) &run })
         addAndMakeVisible (c);
-    for (auto t : { "Área", "Estilo", "Medição da FR", "Somar às bandas atuais" })
+    for (auto t : { u8 ("Área"), u8 ("Estilo"), u8 ("Medição da FR"), u8 ("Somar às bandas atuais") })
         addAndMakeVisible (caps.add (new Caption (u8 (t))));
     areaBox.setSelectedId (1, juce::dontSendNotification);
     fillOptions ({});
@@ -442,7 +442,7 @@ void EasyEqPanel::fillOptions (const juce::String& keep)
     int sel = 1;
     for (int i = 0; i < (int) a.options.size(); ++i)
     {
-        optBox.addItem (a.options[(size_t) i].name, i + 1);
+        optBox.addItem (u8 (a.options[(size_t) i].name), i + 1);
         if (a.options[(size_t) i].id == keep) sel = i + 1;
     }
     optBox.setSelectedId (sel, juce::dontSendNotification);
@@ -556,12 +556,12 @@ void IrPanel::rebuild()
         auto& it = (*items)[i];
         auto* row = rows.add (new Row());
         row->on.setToggleState (it.enabled, juce::dontSendNotification);
-        row->on.setTooltip ("Liga ou desliga esta IR.");
+        row->on.setTooltip (u8 ("Liga ou desliga esta IR."));
         row->on.onClick = [this, i, row] { (*items)[i].enabled = row->on.getToggleState(); if (onChanged) onChanged(); };
         row->name.setText (it.name, juce::dontSendNotification);
         row->name.setFont (MadCatLookAndFeel::uiFont (14.0f, true));
         juce::String meta;
-        meta << juce::String (it.sourceRate / 1000.0, 1) << " kHz, " << it.channels << (it.channels == 1 ? " canal, " : " canais, ")
+        meta << juce::String (it.sourceRate / 1000.0, 1) << " kHz, " << it.channels << (it.channels == 1 ? u8 (" canal, ") : u8 (" canais, "))
              << juce::String (it.lengthMs, 0) << " ms";
         if (std::abs (it.sourceRate - rate) > 0.5) meta << u8 (" \xe2\x86\x92 ") << juce::String (rate / 1000.0, 1) << " kHz";
         row->meta.setText (meta, juce::dontSendNotification);
@@ -573,7 +573,7 @@ void IrPanel::rebuild()
         row->gain.onCommit = [this, i] (double v) { (*items)[i].gainDb = v; if (onChanged) onChanged(); };
         row->del.getProperties().set ("round", true);
         row->del.getProperties().set ("icon", "x");
-        row->del.setTooltip ("Remover a IR.");
+        row->del.setTooltip (u8 ("Remover a IR."));
         row->del.onClick = [this, i]
         {
             juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<IrPanel> (this), i]

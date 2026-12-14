@@ -2,6 +2,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "I18n.h"
 #include "ApoBridge.h"
 #include "AutoEqService.h"
 #include "BandList.h"
@@ -45,6 +46,9 @@ class MainComponent : public juce::Component,
                       private juce::DarkModeSettingListener
 {
 public:
+    // Chamado depois de trocar o idioma: a janela monta um MainComponent novo com os textos no outro idioma.
+    std::function<void()> onLanguageChanged;
+
     MainComponent();
     ~MainComponent() override;
 
@@ -138,15 +142,15 @@ private:
     juce::Slider preSlider;
     NumberField preNum;
     juce::TextButton preAuto { "Auto" };
-    juce::TextButton tabBands { "Bandas" }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" };
+    juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" };
     BandList bands;
     juce::Label waveletLbl;
-    juce::TextButton waveletDel { "Remover Wavelet" };
+    juce::TextButton waveletDel { u8 ("Remover Wavelet") };
     AutoEqPanel autoPanel;
     EasyEqPanel easyPanel;
     IrPanel irPanel;
-    juce::TextButton saveBtn { "Salvar" }, saveAsBtn { juce::String::fromUTF8 ("Salvar como\xe2\x80\xa6") },
-                     importBtn { "Importar" }, exportBtn { "Exportar" };
+    juce::TextButton saveBtn { u8 ("Salvar") }, saveAsBtn { u8 ("Salvar como\xe2\x80\xa6") },
+                     importBtn { u8 ("Importar") }, exportBtn { u8 ("Exportar") };
     juce::Label clipLbl, toastLbl, busyLbl;
 
     juce::String apoError, genName;

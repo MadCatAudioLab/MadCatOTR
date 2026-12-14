@@ -2,40 +2,42 @@
 
 # MadCatOTR
 
-**OTR = On the Roof.** Equalizador nativo para Windows que usa o [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) para processar o áudio do sistema inteiro, com o Auto EQ, os targets e o visual do [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
+🌐 **English** | [Português](README.pt-BR.md)
 
-> ⚠️ **Versão inicial de testes (0.1.0).** Funciona, mas ainda pode ter bugs e mudar bastante. Se algo der errado, abra uma [issue](../../issues) contando o que você fez (um print ajuda muito).
+**OTR = On the Roof.** A native equalizer for Windows that uses [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) to process system-wide audio, with the Auto EQ, the targets and the look of [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-## Instalar
+> ⚠️ **Initial test version (0.1.0).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
 
-1. Instale o **Equalizer APO** e, no *Configurator* que abre no fim, marque o seu fone ou saída de áudio. Reinicie o PC.
-2. Baixe o **`MadCatOTR-…-setup.exe`** na página de [Releases](../../releases) e execute.
-3. Abra o MadCatOTR e clique em **Ativar no Equalizer APO**. Pronto: cada mudança no app já soa na hora.
+## Install
 
-O instalador avisa se o Equalizer APO estiver faltando e já libera a pasta do APO para o app gravar sem pedir permissão de administrador. Prefere não instalar? Baixe o `.zip` portátil da mesma página, extraia e abra o `MadCatOTR.exe`.
+1. Install **Equalizer APO** and, in the *Configurator* that opens at the end, tick your headphones or audio output. Restart the PC.
+2. Download **`MadCatOTR-…-setup.exe`** from the [Releases](../../releases) page and run it.
+3. Open MadCatOTR and click **Activate in Equalizer APO**. That's it: every change in the app is heard right away.
 
-Para desinstalar, use *Adicionar ou remover programas* do Windows: o app sai do `config.txt` do APO e as linhas que ele desativou voltam a valer.
+The installer warns you if Equalizer APO is missing and already unlocks the APO folder so the app can write to it without asking for administrator rights. Prefer not to install? Download the portable `.zip` from the same page, extract it and open `MadCatOTR.exe`.
 
-## O que tem
+To uninstall, use Windows *Add or remove programs*: the app removes itself from APO's `config.txt` and the lines it had disabled are active again.
 
-- **EQ paramétrico (PEQ)** com até 31 bandas: PK, shelves (LSC/HSC e LS/HS), LP/HP, notch, all-pass e band-pass. Gráfico interativo (arrastar, roda do mouse = Q, duplo clique, clique direito).
-- **Curva igual à do APO:** o gráfico usa exatamente as mesmas fórmulas de filtro do Equalizer APO (conferido ponto a ponto contra o código do APO; diferença < 0,000001 dB).
-- **Arquivos Wavelet (GraphicEQ) e PEQ** do AutoEQ, Squiglink e APO: importar e exportar.
-- **FR do fone + targets:** carregue a medição (uma ou várias, L/R são promediadas) e veja o fone, o target e o resultado com EQ.
-- **Auto EQ do MadCatEQ:** presets por target de cada marca calculados automaticamente para o seu fone, Auto EQ manual com restrições e normalização, e EasyEQ por região (subs, graves, médios, voz). O motor é o mesmo do MadCatEQ portado para C++ e dá resultados idênticos.
-- **IR (convolução):** carregue respostas ao impulso `.wav`; o app converte para a taxa do seu dispositivo e manda para o APO.
-- Presets salvos, preamp automático contra clipping, tema claro e escuro.
+## Features
 
-## Para quem vai mexer no código
+- **Parametric EQ (PEQ)** with up to 31 bands: PK, shelves (LSC/HSC and LS/HS), LP/HP, notch, all-pass and band-pass. Interactive graph (drag, mouse wheel = Q, double-click, right-click).
+- **Same curve as APO:** the graph uses exactly the same filter formulas as Equalizer APO (checked point by point against APO's code; difference < 0.000001 dB).
+- **Wavelet (GraphicEQ) and PEQ files** from AutoEQ, Squiglink and APO: import and export.
+- **Headphone FR + targets:** load your measurement (one or several files, L/R are averaged) and see the headphone, the target and the result with EQ.
+- **MadCatEQ's Auto EQ:** presets for each brand's targets calculated automatically for your headphone, manual Auto EQ with constraints and normalization, and EasyEQ by region (subs, bass, mids, vocals). The engine is MadCatEQ's, ported to C++, and gives identical results.
+- **IR (convolution):** load `.wav` impulse responses; the app converts them to your device's sample rate and sends them to APO.
+- Saved presets, automatic preamp against clipping, light and dark themes, English and Portuguese (follows Windows; switch it in the gear menu).
 
-Tudo para alterar, compilar e lançar versões está em **[docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md)**. O resumo:
+## For developers
 
-- **Compilar no Windows:** Visual Studio 2022 (com *Desenvolvimento para desktop com C++*) + CMake, depois rode `build.bat`.
-- **Cada push** no GitHub compila o app no Windows, roda os testes e gera o instalador e o `.zip` (aba *Actions*).
-- **Lançar versão:** mude a versão no `CMakeLists.txt`, crie a tag `vX.Y.Z` e envie. A Release sai sozinha com os arquivos.
+Everything you need to change, build and release is in **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**. In short:
 
-## Créditos e licenças
+- **Build on Windows:** Visual Studio 2022 (with *Desktop development with C++*) + CMake, then run `build.bat`.
+- **Every push** to GitHub builds the app on Windows, runs the tests and produces the installer and the `.zip` (*Actions* tab).
+- **Release a version:** change the version in `CMakeLists.txt`, create the `vX.Y.Z` tag and push it. The Release is published automatically with the files.
 
-- Feito com [JUCE](https://juce.com) (licença AGPLv3 ou comercial, incluindo a gratuita *Starter*).
-- Motor de Auto EQ e suavização vindos do [squig.link / graphtool](https://github.com/squiglink) (BSD Zero Clause), via MadCatEQ.
-- Processamento de áudio pelo [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (GPL), instalado à parte.
+## Credits and licenses
+
+- Built with [JUCE](https://juce.com) (AGPLv3 or commercial license, including the free *Starter* tier).
+- Auto EQ and smoothing engine from [squig.link / graphtool](https://github.com/squiglink) (BSD Zero Clause), via MadCatEQ.
+- Audio processing by [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (GPL), installed separately.

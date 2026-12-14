@@ -21,6 +21,7 @@ struct AppState
     bool eqOn = true;
     double graphRate = 48000.0;
     juce::String theme = "system";   // system, light, dark
+    juce::String lang;               // "", "pt" ou "en" ("" = o idioma do Windows)
     std::vector<StoredPreset> presets;   // só os do usuário
 
     // FR do fone e target do Auto EQ manual (na grade do squiglink)
@@ -51,6 +52,9 @@ namespace store
     juce::File stateFile();
     AppState load();
     bool save (const AppState& s);
+    // Aplica o idioma salvo (ou o do Windows) antes de a janela ser montada.
+    void applyLanguage (const juce::String& lang);
+    juce::String savedLanguage();
 
     juce::var bandToVar (const eq::Band& b);
     eq::Band bandFromVar (const juce::var& v);

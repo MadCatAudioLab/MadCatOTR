@@ -1,5 +1,7 @@
 # Desenvolvimento do MadCatOTR
 
+🌐 [English](DEVELOPMENT.md) | **Português**
+
 Guia para alterar o app sem medo. Se for mexer em algo, comece pela tabela "Onde mexer".
 
 ## Como o app funciona
@@ -29,6 +31,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | `Source/PresetStore.*` | Estado salvo em `%APPDATA%\MadCatOTR\state.json` (presets, FR, opções). |
 | `Source/MainComponent.*` | Janela principal: lista de presets, abas, botões, importar/exportar. |
 | `Source/EqGraph.*`, `BandList.*`, `Panels.*` | Gráfico, tabela de bandas, abas Auto EQ / EasyEQ / IR. |
+| `Source/I18n.*` | Idiomas: português no código, dicionário para inglês. O idioma segue o Windows e pode ser trocado na engrenagem. |
 | `Source/Theme.*` | Cores (claro/escuro), fontes, ícones e desenho dos controles. |
 | `Resources/` | Gato (fundo), ícone, targets. Arquivos aqui entram no `.exe` via `juce_add_binary_data` no `CMakeLists.txt`. |
 | `Tests/` | Testes do núcleo e conferências contra o APO e contra o MadCatEQ. |
@@ -44,7 +47,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | Mudar restrições padrão do Auto EQ | `Source/AutoEqService.cpp` (`presetsDefault`, `squigDefault`, `autoEqDefault`). |
 | Mudar o EasyEQ (regiões, estilos, faixas) | `Source/Targets.cpp` (`easyEq()`). |
 | Mudar cores ou fontes | `Source/Theme.cpp` (`Palette::light/dark`). |
-| Mudar textos da interface | Procure o texto nos `.cpp`. Textos com acento usam `u8("...")` ou `juce::String::fromUTF8("...")`: **sempre** use um dos dois, senão o JUCE acusa erro em Debug. |
+| Mudar textos da interface / traduções | Os textos ficam em português no código, sempre dentro de `u8 ("...")`. O inglês fica no dicionário de `Source/I18n.cpp` (português → inglês). Texto novo: escreva com `u8 ("...")` e acrescente a linha no dicionário. Sem `u8`, o texto não é traduzido e, se tiver acento, o JUCE acusa erro em Debug. |
 | Novo tipo de filtro | `EqCore.h` (enum `Type`), `EqCore.cpp` (`coefsFor`, nomes, leitura/escrita) e um teste em `Tests/EqTests.cpp` + `Tests/check_apo.py`. |
 | Algo novo no texto mandado ao APO | `MainComponent::applyToApo` monta a ordem: Preamp, IRs, filtros. |
 

@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include "MainComponent.h"
 #include "ApoBridge.h"
+#include "I18n.h"
+#include "PresetStore.h"
 
 class MadCatOTRApplication : public juce::JUCEApplication
 {
@@ -47,13 +49,33 @@ public:
             : DocumentWindow (name, juce::Colour (0xffececec), DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent(), true);
+            store::applyLanguage (store::savedLanguage());
+            setContentOwned (makeContent(), true);
             setResizable (true, true);
             setResizeLimits (900, 700, 8000, 6000);
             if (auto* mc = dynamic_cast<MainComponent*> (getContentComponent()))
                 setBackgroundColour (mc->getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId));
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
+        }
+
+        MainComponent* makeContent()
+        {
+            auto* mc = new MainComponent();
+            mc->onLanguageChanged = [this]
+            {
+                // monta a janela de novo, já no outro idioma (fora do callback do menu)
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainWindow> (this)]
+                {
+                    if (safe == nullptr) return;
+                    const auto bounds = safe->getBounds();
+                    safe->clearContentComponent();
+                    store::applyLanguage (store::savedLanguage());
+                    safe->setContentOwned (safe->makeContent(), false);
+                    safe->setBounds (bounds);
+                });
+            };
+            return mc;
         }
 
         void closeButtonPressed() override
