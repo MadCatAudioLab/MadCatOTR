@@ -1107,7 +1107,13 @@ void MainComponent::applyToApo()
         const double headroom = state.roomId.isNotEmpty() ? RoomEngine::get().configure (rs, roomErr) : 0.0;
         androideq::apply (state.eqOn, state.work, anchorMatchDb() - headroom);
         const bool wantRoom = state.eqOn && state.roomId.isNotEmpty();
-        if (wantRoom != roomRequested) { roomRequested = wantRoom; androideq::setRoom (wantRoom); }
+        // Ao abrir o app só sincroniza: pedir a autorização aqui mandava o usuário para fora do app toda vez que ele voltava.
+        if (! roomSynced || wantRoom != roomRequested)
+        {
+            androideq::setRoom (wantRoom, roomSynced);
+            roomSynced = true;
+            roomRequested = wantRoom;
+        }
         refreshRoomInfo (headroom, roomErr);
         refreshAndroidUi();
         return;

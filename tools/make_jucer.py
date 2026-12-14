@@ -30,7 +30,8 @@ MANIFEST = """<manifest>
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Applies the user's headphone equalizer to the audio of other apps (DynamicsProcessing)."/>
     </service>
     <activity android:name="com.madcataudiolab.madcatotr.CaptureConsentActivity" android:exported="false"
-              android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"/>
+              android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
+              android:taskAffinity=""/>
     <receiver android:name="com.madcataudiolab.madcatotr.BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>

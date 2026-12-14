@@ -28,7 +28,7 @@ public class CaptureConsentActivity extends Activity
     @Override public void onRequestPermissionsResult (int code, String[] perms, int[] results)
     {
         if (checkSelfPermission (Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) askProjection();
-        else { fail ("RECORD_AUDIO"); backToApp(); finish(); }
+        else { fail ("RECORD_AUDIO"); MadCatEq.askingSince = 0; backToApp(); finish(); }
     }
 
     private void askProjection()
@@ -50,6 +50,7 @@ public class CaptureConsentActivity extends Activity
             if (Build.VERSION.SDK_INT >= 26) startForegroundService (i); else startService (i);
         }
         else fail ("consent");
+        MadCatEq.askingSince = 0;
         backToApp();
         finish();
     }

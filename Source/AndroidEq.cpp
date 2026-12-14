@@ -108,13 +108,13 @@ Status status()
     return s;
 }
 
-void setRoom (bool on)
+void setRoom (bool on, bool ask)
 {
     auto* env = juce::getEnv();
     auto cls = eqClass (env);
     if (cls == nullptr) return;
-    static jmethodID m = env->GetStaticMethodID (cls, "setRoom", "(Z)V");
-    env->CallStaticVoidMethod (cls, m, (jboolean) on);
+    static jmethodID m = env->GetStaticMethodID (cls, "setRoom", "(ZZ)V");
+    env->CallStaticVoidMethod (cls, m, (jboolean) on, (jboolean) ask);
     clear (env);
 }
 
@@ -143,7 +143,7 @@ namespace androideq
 {
 #else
 bool supported() { return false; }
-void setRoom (bool) {}
+void setRoom (bool, bool) {}
 void apply (bool, const eq::Preset&, double) {}
 Status status() { return {}; }
 void setGlobalMode (bool) {}
