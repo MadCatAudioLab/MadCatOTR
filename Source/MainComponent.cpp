@@ -1,0 +1,1606 @@
+#include "MainComponent.h"
+#include "IrStore.h"
+
+namespace
+{
+    juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+    juce::String u8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
+
+    const double rates[] = { 44100, 48000, 88200, 96000, 176400, 192000 };
+
+    juce::String cleanName (const juce::File& f)
+    {
+        auto n = f.getFileNameWithoutExtension().replaceCharacter ('_', ' ').trim();
+        while (n.contains ("  ")) n = n.replace ("  ", " ");
+        n = n.substring (0, 48).trim();
+        return n.isEmpty() ? "Preset" : n;
+    }
+
+    void pill (juce::TextButton& b, const juce::String& icon = {}, bool primary = false)
+    {
+        if (icon.isNotEmpty()) b.getProperties().set ("icon", icon);
+        b.getProperties().set ("primary", primary);
+        b.getProperties().set ("bold", true);
+    }
+
+    void roundIcon (juce::TextButton& b, const juce::String& icon, const juce::String& tip)
+    {
+        b.getProperties().set ("round", true);
+        b.getProperties().set ("icon", icon);
+        b.setTooltip (tip);
+    }
+
+    eq::FrCurve toFrCurve (const juce::String& name, const std::vector<double>& v, double offset)
+    {
+        eq::FrCurve c;
+        c.name = name.toStdString();
+        const auto& fv = squig::fValues();
+        for (size_t i = 0; i < fv.size() && i < v.size(); ++i) c.points.emplace_back (fv[i], v[i] + offset);
+        return c;
+    }
+
+    // Wavelet: média da curva do preset nas 127 bandas do Wavelet (como o as_graphic_eq do squiglink), pico em 0 dB
+    std::vector<std::pair<double, double>> toWavelet (const eq::Preset& p)
+    {
+        std::vector<double> raw;
+        const int nRaw = (int) std::ceil (std::log (20000.0 / 20) / std::log (1.0072));
+        for (int i = 0; i < nRaw; ++i) raw.push_back (20 * std::pow (1.0072, i));
+        const auto& fs = squig::waveletFrequencies();
+        std::vector<std::pair<double, double>> out;
+        size_t i = 0;
+        for (size_t j = 0; j < fs.size(); ++j)
+        {
+            const double to = j < fs.size() - 1 ? std::sqrt ((double) fs[j] * fs[j + 1]) : 20000;
+            double s = 0; int n = 0;
+            for (; i < raw.size() && raw[i] < to; ++i) { s += eq::presetResponseDb (p, raw[i], 48000.0); ++n; }
+            out.emplace_back ((double) fs[j], n ? s / n : eq::presetResponseDb (p, fs[j], 48000.0));
+        }
+        double mx = -1e9;
+        for (auto& o : out) mx = std::max (mx, o.second);
+        for (auto& o : out) o.second = std::round ((o.second - mx) * 10.0) / 10.0;
+        return out;
+    }
+}
+
+// =============================================================================================
+// PresetList
+
+PresetList::PresetList()
+{
+    view.setViewedComponent (&content, false);
+    view.setScrollBarsShown (true, false);
+    view.setScrollBarThickness (6);
+    addAndMakeVisible (view);
+}
+
+void PresetList::setEntries (std::vector<Entry> e)
+{
+    const int scroll = view.getViewPositionY();
+    entries = std::move (e);
+    buttons.clear();
+    counts.clear();
+    ren.reset();
+    del.reset();
+    content.removeAllChildren();
+
+    for (auto& en : entries)
+    {
+        auto* b = buttons.add (new juce::TextButton (en.label + (en.modified ? "  *" : "")));
+        b->getProperties().set ("align", "left");
+        if (en.header)
+        {
+            b->getProperties().set ("bold", true);
+            b->setToggleState (en.open, juce::dontSendNotification);
+            b->onClick = [this, id = en.id] { if (onToggleGroup) onToggleGroup (id); };
+        }
+        else
+        {
+            b->getProperties().set ("dashed", en.user);
+            b->setToggleState (en.selected, juce::dontSendNotification);
+            b->setEnabled (en.enabled);
+            b->onClick = [this, id = en.id] { if (onPick) onPick (id); };
+        }
+        if (en.tip.isNotEmpty()) b->setTooltip (en.tip);
+        content.addAndMakeVisible (b);
+
+        auto* c = counts.add (new juce::Label ({}, en.count));
+        c->setFont (MadCatLookAndFeel::uiFont (12.0f));
+        c->setJustificationType (juce::Justification::centredRight);
+        c->setInterceptsMouseClicks (false, false);
+        content.addAndMakeVisible (c);
+
+        if (en.user && en.selected)
+        {
+            ren = std::make_unique<juce::TextButton>();
+            roundIcon (*ren, "pencil", "Renomear");
+            ren->getProperties().set ("solid", true);
+            ren->onClick = [this, id = en.id] { if (onRename) onRename (id); };
+            del = std::make_unique<juce::TextButton>();
+            roundIcon (*del, "x", "Apagar");
+            del->getProperties().set ("solid", true);
+            del->onClick = [this, id = en.id] { if (onDelete) onDelete (id); };
+            content.addAndMakeVisible (*ren);
+            content.addAndMakeVisible (*del);
+            ren->getProperties().set ("row", buttons.size() - 1);
+        }
+    }
+    layout();
+    view.setViewPosition (0, scroll);
+}
+
+void PresetList::layout()
+{
+    const int w = view.getWidth() - 8;
+    int y = 0;
+    const auto& pal = static_cast<MadCatLookAndFeel&> (getLookAndFeel()).palette();
+    for (int i = 0; i < (int) entries.size(); ++i)
+    {
+        const auto& en = entries[(size_t) i];
+        const int indent = en.level * 10;
+        const int h = en.header ? (en.level == 0 ? 38 : 32) : 32;
+        auto r = juce::Rectangle<int> (indent, y, w - indent, h);
+        buttons[i]->setBounds (r);
+        counts[i]->setBounds (r.withTrimmedRight (12).removeFromRight (40));
+        counts[i]->setColour (juce::Label::textColourId, (en.open ? pal.acf : pal.mut).withAlpha (0.8f));
+        if (ren != nullptr && (int) ren->getProperties()["row"] == i)
+        {
+            del->setBounds (r.getRight() - 27, y + 5, 22, 22);
+            ren->setBounds (r.getRight() - 53, y + 5, 22, 22);
+        }
+        y += h + 4;
+    }
+    content.setSize (juce::jmax (0, w), y);
+}
+
+void PresetList::resized()
+{
+    view.setBounds (getLocalBounds());
+    layout();
+}
+
+// =============================================================================================
+// MainComponent
+
+MainComponent::MainComponent()
+{
+    setLookAndFeel (&lnf);
+    juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+    state = store::load();
+    setWantsKeyboardFocus (true);
+
+    // imagem do gato ao fundo, como no MadCatEQ
+    {
+        auto img = juce::ImageCache::getFromMemory (BinaryData::cat_jpg, BinaryData::cat_jpgSize);
+        if (img.isValid())
+        {
+            catMask = juce::Image (juce::Image::ARGB, img.getWidth(), img.getHeight(), true);
+            for (int y = 0; y < img.getHeight(); ++y)
+                for (int x = 0; x < img.getWidth(); ++x)
+                {
+                    const auto c = img.getPixelAt (x, y);
+                    const int a = juce::jlimit (0, 255, (int) ((255.0f - c.getBrightness() * 255.0f - 28.0f) * 255.0f / 227.0f));
+                    catMask.setPixelAt (x, y, juce::Colour::fromRGBA (255, 255, 255, (juce::uint8) a));
+                }
+        }
+    }
+
+    // cabeçalho
+    roundIcon (themeLight, "sun", "Modo claro (clique de novo para seguir o Windows).");
+    roundIcon (themeDark, "moon", "Modo escuro (clique de novo para seguir o Windows).");
+    roundIcon (gear, "gear", u8 ("Configurações."));
+    themeLight.onClick = [this] { state.theme = state.theme == "light" ? "system" : "light"; applyTheme(); savePending = true; };
+    themeDark.onClick = [this] { state.theme = state.theme == "dark" ? "system" : "dark"; applyTheme(); savePending = true; };
+    gear.onClick = [this] { showGearMenu(); };
+    for (auto* b : { &themeLight, &themeDark, &gear }) addAndMakeVisible (*b);
+
+    // linha de estado
+    pill (apoBtn, "power");
+    apoBtn.onClick = [this] { onApoButton(); };
+    pill (eqOnBtn);
+    eqOnBtn.setClickingTogglesState (true);
+    eqOnBtn.setToggleState (state.eqOn, juce::dontSendNotification);
+    eqOnBtn.setTooltip (u8 ("Liga e desliga o EQ e as IRs (bypass) sem perder os ajustes."));
+    eqOnBtn.onClick = [this]
+    {
+        state.eqOn = eqOnBtn.getToggleState();
+        eqOnBtn.setButtonText (state.eqOn ? "EQ ligado" : "EQ desligado");
+        graph.setEqOn (state.eqOn);
+        workChanged (false);
+    };
+    eqOnBtn.setButtonText (state.eqOn ? "EQ ligado" : "EQ desligado");
+    othersBtn.getProperties().set ("dashed", true);
+    othersBtn.onClick = [this] { onOthersButton(); };
+    for (auto* b : { &apoBtn, &eqOnBtn, &othersBtn }) addAndMakeVisible (*b);
+
+    for (int i = 0; i < (int) std::size (rates); ++i)
+        rateBox.addItem ("Taxa " + juce::String (rates[i] / 1000.0, ((int) rates[i] % 1000) != 0 ? 1 : 0) + " kHz", i + 1);
+    for (int i = 0; i < (int) std::size (rates); ++i)
+        if (std::abs (rates[i] - state.graphRate) < 1) rateBox.setSelectedId (i + 1, juce::dontSendNotification);
+    if (rateBox.getSelectedId() == 0) rateBox.setSelectedId (2, juce::dontSendNotification);
+    rateBox.setTooltip (u8 ("Taxa de amostragem do dispositivo no Windows (Configurações de som > dispositivo > Formato).\n"
+                            "O Equalizer APO calcula os filtros nessa taxa e as IRs precisam dela; o gráfico usa a mesma."));
+    rateBox.onChange = [this]
+    {
+        state.graphRate = rates[rateBox.getSelectedId() - 1];
+        graph.setSampleRate (state.graphRate);
+        irPanel.setItems (&state.irs, state.graphRate);
+        refreshPreamp();
+        applyPending = true;
+        savePending = true;
+    };
+    addAndMakeVisible (rateBox);
+
+    // lateral
+    pill (frBtn, "headphones", true);
+    frBtn.onClick = [this] { loadFr(); };
+    roundIcon (frClear, "x", u8 ("Tirar a FR do fone."));
+    frClear.onClick = [this] { clearFr(); };
+    addAndMakeVisible (frBtn);
+    addChildComponent (frClear);
+
+    presets.onPick = [this] (const juce::String& id) { selectPreset (id); };
+    presets.onRename = [this] (const juce::String& id) { renamePreset (id); };
+    presets.onDelete = [this] (const juce::String& id) { deletePreset (id); };
+    presets.onToggleGroup = [this] (const juce::String& id)
+    {
+        const auto g = id.fromFirstOccurrenceOf ("grp:", false, false);
+        if (state.openGroups.contains (g)) state.openGroups.removeString (g); else state.openGroups.add (g);
+        refreshPresetList();
+        savePending = true;
+    };
+    addAndMakeVisible (presets);
+
+    // gráfico
+    graph.setPreset (&state.work);
+    graph.setSampleRate (state.graphRate);
+    graph.setEqOn (state.eqOn);
+    graph.onSelect = [this] (int i) { bands.setSelected (i); };
+    graph.onEdit = [this] (bool) { bands.refresh(); workChanged (false); };
+    graph.onAdd = [this] (double f, double gdb) { addBand (f, gdb); };
+    graph.onMenu = [this] (int i, juce::Point<int> p) { showBandMenu (i, p); };
+    addAndMakeVisible (graph);
+    roundIcon (csvBtn, "download", u8 ("Baixar a curva do gráfico (.csv): EQ, EQ com preamp e, com a FR carregada, o fone com o EQ.\n"
+                                       "Use para comparar com a medição em loopback (REW)."));
+    csvBtn.onClick = [this] { exportCurveCsv(); };
+    addAndMakeVisible (csvBtn);
+
+    // preamp
+    preSlider.setSliderStyle (juce::Slider::LinearVertical);
+    preSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    preSlider.setRange (-30.0, 6.0, 0.1);
+    preSlider.setDoubleClickReturnValue (true, 0.0);
+    preSlider.setTooltip (u8 ("Preamp (ganho antes do EQ). Duplo clique = 0 dB.\nUse Auto para evitar clipping."));
+    preSlider.onValueChange = [this]
+    {
+        state.work.preamp = std::round (preSlider.getValue() * 10.0) / 10.0;
+        preNum.setValue (state.work.preamp, 1);
+        workChanged (false);
+    };
+    preNum.minV = -30; preNum.maxV = 6; preNum.step = 0.1;
+    preNum.onCommit = [this] (double v) { preSlider.setValue (v, juce::sendNotificationSync); };
+    preAuto.setTooltip (u8 ("Preamp automático: o suficiente para o pico da curva ficar em 0 dB."));
+    preAuto.onClick = [this] { preSlider.setValue (eq::autoPreamp (state.work, state.graphRate), juce::sendNotificationSync); };
+    for (juce::Component* c : { (juce::Component*) &preSlider, (juce::Component*) &preNum, (juce::Component*) &preAuto }) addAndMakeVisible (c);
+
+    // abas
+    for (auto* t : { &tabBands, &tabAuto, &tabEasy, &tabIr })
+    {
+        t->getProperties().set ("bold", true);
+        addAndMakeVisible (*t);
+    }
+    tabBands.onClick = [this] { setTab ("bands"); };
+    tabAuto.onClick = [this] { setTab ("auto"); };
+    tabEasy.onClick = [this] { setTab ("easy"); };
+    tabIr.onClick = [this] { setTab ("ir"); };
+    tabAuto.setTooltip (u8 ("Auto EQ (o mesmo do squiglink): gera bandas a partir da FR do fone e de um target.\n"
+                            "Também ajusta as restrições e a normalização dos presets dos targets."));
+    tabEasy.setTooltip (u8 ("EasyEQ: escolha a região e o estilo; o app corrige só aquela região."));
+    tabIr.setTooltip (u8 ("Respostas ao impulso (.wav) aplicadas pelo Equalizer APO antes do EQ."));
+
+    // bandas
+    bands.setPreset (&state.work);
+    bands.onSelect = [this] (int i) { graph.setSelected (i); };
+    bands.onEdit = [this] { bands.refresh(); workChanged (false); };
+    bands.onAdd = [this] { addBand (1000.0, 0.0); };
+    addAndMakeVisible (bands);
+    waveletLbl.setFont (MadCatLookAndFeel::uiFont (13.0f));
+    addChildComponent (waveletLbl);
+    waveletDel.setTooltip (u8 ("Tira a curva Wavelet (GraphicEQ) e deixa só as bandas."));
+    waveletDel.onClick = [this] { state.work.graphic.clear(); workChanged (true); };
+    addChildComponent (waveletDel);
+
+    // Auto EQ
+    autoPanel.setManual (state.aqManual, state.aqManualMode);
+    autoPanel.setPresetsConstraints (state.aqPresets);
+    autoPanel.setNv (state.nvo);
+    autoPanel.setTargetChoice (state.tgId, state.tgId.isEmpty() ? state.tgName : juce::String());
+    autoPanel.onTargetPicked = [this] (const juce::String& id)
+    {
+        for (auto& t : targets::all())
+            if (t.id() == id) { state.tgId = id; state.tgName = t.name; state.tgGrid = t.v; }
+        refreshTargetOverlay();
+        savePending = true;
+    };
+    autoPanel.onLoadTarget = [this] { loadTargetFile(); };
+    autoPanel.onRunManual = [this] { runManualAutoEq(); };
+    autoPanel.onChanged = [this]
+    {
+        state.aqManual = autoPanel.manual();
+        state.aqManualMode = autoPanel.manualMode();
+        state.aqPresets = autoPanel.presetsConstraints();
+        refreshAutoEqStatus();
+        savePending = true;
+    };
+    autoPanel.onNvChanged = [this]
+    {
+        state.nvo = autoPanel.nv();
+        refreshFrDisplay();
+        refreshAutoEqStatus();
+        savePending = true;
+    };
+    autoPanel.onRecalc = [this]
+    {
+        state.aqPresets = autoPanel.presetsConstraints();
+        state.nvo = autoPanel.nv();
+        if (state.fr.empty()) { toast ("Carregue a FR do seu fone primeiro.", true); return; }
+        startPresetCalc (true);
+    };
+    addChildComponent (autoPanel);
+
+    // EasyEQ
+    easyPanel.setChoice (state.ezArea, state.ezOption, state.ez5128, state.ezAdd);
+    easyPanel.onChanged = [this]
+    {
+        state.ezArea = easyPanel.area();
+        state.ezOption = easyPanel.option();
+        state.ez5128 = easyPanel.rig5128();
+        state.ezAdd = easyPanel.add();
+        refreshEasyInfo();
+        savePending = true;
+    };
+    easyPanel.onRun = [this] { runEasyEq(); };
+    addChildComponent (easyPanel);
+
+    // IR
+    irPanel.setItems (&state.irs, state.graphRate);
+    irPanel.onAdd = [this] { addIr(); };
+    irPanel.onChanged = [this] { applyPending = true; savePending = true; lastChangeMs = juce::Time::getMillisecondCounter(); };
+    addChildComponent (irPanel);
+
+    // barra
+    pill (saveBtn, {}, true);
+    saveBtn.setTooltip (u8 ("Salva o que está na tela.\nCom um preset seu selecionado, atualiza esse preset; senão cria um novo.  (Ctrl+S)"));
+    saveBtn.onClick = [this] { savePreset (false); };
+    saveAsBtn.setTooltip ("Salva como um preset novo, com nome.");
+    saveAsBtn.onClick = [this] { savePreset (true); };
+    importBtn.setTooltip (u8 (".txt de PEQ (AutoEQ ParametricEQ, Squiglink, Equalizer APO) ou Wavelet (GraphicEQ).\nCada arquivo vira um preset."));
+    importBtn.onClick = [this] { importFiles(); };
+    exportBtn.setTooltip (u8 ("Exporta o que está na tela: PEQ (Equalizer APO) ou Wavelet (GraphicEQ)."));
+    exportBtn.onClick = [this] { exportMenu(); };
+    for (auto* b : { &saveBtn, &saveAsBtn, &importBtn, &exportBtn }) { b->getProperties().set ("bold", true); addAndMakeVisible (*b); }
+
+    clipLbl.setFont (MadCatLookAndFeel::uiFont (13.0f));
+    clipLbl.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (clipLbl);
+
+    toastLbl.setJustificationType (juce::Justification::centred);
+    toastLbl.setFont (MadCatLookAndFeel::uiFont (14.0f));
+    addChildComponent (toastLbl);
+    busyLbl.setJustificationType (juce::Justification::centred);
+    busyLbl.setFont (MadCatLookAndFeel::uiFont (16.0f, true));
+    busyLbl.setColour (juce::Label::backgroundColourId, juce::Colour (0x99000000));
+    busyLbl.setColour (juce::Label::textColourId, juce::Colours::white);
+    addChildComponent (busyLbl);
+
+    calc.onProgress = [this] { onCalcProgress(); };
+
+    juce::Desktop::getInstance().addDarkModeSettingListener (this);
+    applyTheme();
+
+    // presets dos targets: usa o cache se a FR e as restrições não mudaram
+    if (! state.fr.empty())
+    {
+        const auto sig = PresetCalculator::makeSignature (state.fr, state.aqPresets, state.nvo);
+        if (sig == state.tgCacheSig && (int) state.tgCache.size() >= (int) targets::all().size())
+        {
+            calc.results = state.tgCache;
+            calc.signature = sig;
+        }
+        else
+            startPresetCalc (true);
+    }
+    refreshFrDisplay();
+
+    graph.setSelected (0);
+    bands.setSelected (0);
+    setTab (state.tab);
+    refreshPresetList();
+    refreshTitle();
+    refreshPreamp();
+    refreshWaveletBar();
+    refreshAutoEqStatus();
+    refreshEasyInfo();
+    apo.refresh();
+    refreshApoUi();
+    applyPending = true;
+
+    setSize (1080, 860);
+    startTimer (50);
+}
+
+MainComponent::~MainComponent()
+{
+    stopTimer();
+    calc.stop();
+    saveNow();
+    juce::Desktop::getInstance().removeDarkModeSettingListener (this);
+    juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
+}
+
+void MainComponent::saveNow()
+{
+    store::save (state);
+    savePending = false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// estado
+
+std::optional<StoredPreset> MainComponent::findPreset (const juce::String& id) const
+{
+    for (auto& p : store::builtIns()) if (p.id == id) return p;
+    for (auto& r : targets::raws())
+        if (r.id() == id) { StoredPreset s; s.id = id; s.builtIn = true; s.preset = r.preset; return s; }
+    if (id.startsWith ("tg:"))
+    {
+        auto it = calc.results.find (id);
+        if (it == calc.results.end()) return std::nullopt;
+        StoredPreset s; s.id = id; s.builtIn = true; s.preset = it->second;
+        return s;
+    }
+    for (auto& p : state.presets) if (p.id == id) return p;
+    return std::nullopt;
+}
+
+StoredPreset* MainComponent::findUser (const juce::String& id)
+{
+    for (auto& p : state.presets) if (p.id == id) return &p;
+    return nullptr;
+}
+
+bool MainComponent::isModified() const
+{
+    const auto p = findPreset (state.selectedId);
+    if (! p) return true;
+    return ! (p->preset.bands == state.work.bands) || p->preset.graphic != state.work.graphic
+           || std::abs (p->preset.preamp - state.work.preamp) > 0.005;
+}
+
+void MainComponent::workChanged (bool structural)
+{
+    if (structural)
+    {
+        bands.setPreset (&state.work);
+        graph.setSelected (juce::jlimit (0, juce::jmax (0, (int) state.work.bands.size() - 1), graph.getSelected()));
+        bands.setSelected (graph.getSelected());
+        refreshWaveletBar();
+    }
+    graph.repaint();
+    refreshTitle();
+    refreshPreamp();
+    applyPending = true;
+    savePending = true;
+    lastChangeMs = juce::Time::getMillisecondCounter();
+}
+
+void MainComponent::selectPreset (const juce::String& id)
+{
+    const auto p = findPreset (id);
+    if (! p) return;
+    state.selectedId = id;
+    genName.clear();
+    state.work = p->preset;
+    graph.setSelected (0);
+    workChanged (true);
+    refreshPresetList();
+    refreshTargetOverlay();
+}
+
+void MainComponent::refreshPresetList()
+{
+    std::vector<PresetList::Entry> e;
+    const bool hasFr = ! state.fr.empty();
+    const bool mod = isModified();
+
+    auto item = [&] (const juce::String& id, const juce::String& label, int level, bool enabled, bool user, const juce::String& tip = {})
+    {
+        PresetList::Entry x;
+        x.id = id; x.label = label; x.level = level; x.enabled = enabled; x.user = user; x.tip = tip;
+        x.selected = id == state.selectedId;
+        x.modified = x.selected && mod;
+        e.push_back (x);
+    };
+    auto header = [&] (const juce::String& g, const juce::String& label, int level, int count, const juce::String& extra = {})
+    {
+        PresetList::Entry x;
+        x.id = "grp:" + g; x.label = label; x.level = level; x.header = true;
+        x.open = state.openGroups.contains (g);
+        x.count = extra.isNotEmpty() ? extra : juce::String (count);
+        e.push_back (x);
+        return x.open;
+    };
+
+    for (auto& b : store::builtIns()) item (b.id, u8 (b.preset.name), 0, true, false, u8 ("Sem EQ."));
+
+    const juce::String lockTip = hasFr ? u8 ("Calculando o Auto EQ deste target…") : u8 ("Carregue a FR do seu fone para calcular este preset.");
+    auto targetItems = [&] (const juce::String& g, int level)
+    {
+        for (auto& t : targets::all())
+            if (t.group == g)
+            {
+                const bool ready = calc.results.count (t.id()) > 0;
+                item (t.id(), t.name, level, ready, false, ready ? u8 ("Auto EQ da sua FR para o target ") + t.name + "." : lockTip);
+            }
+    };
+    auto countGroup = [&] (const juce::String& g)
+    {
+        int n = 0;
+        for (auto& t : targets::all()) if (t.group == g) ++n;
+        for (auto& r : targets::raws()) if (r.group == g) ++n;
+        return n;
+    };
+
+    for (auto& b : targets::brands())
+    {
+        int total = 0;
+        if (b.subs.empty()) total = countGroup (b.id);
+        else for (auto& s : b.subs) total += countGroup (s.group);
+        if (total == 0) continue;
+        if (! header (b.id, b.label, 0, total)) continue;
+
+        if (b.subs.empty())
+        {
+            for (auto& r : targets::raws()) if (r.group == b.id) item (r.id(), r.name, 1, true, false);
+            targetItems (b.id, 1);
+        }
+        else
+            for (auto& s : b.subs)
+                if (header (s.group, s.label, 1, countGroup (s.group)))
+                    targetItems (s.group, 2);
+    }
+
+    if (header ("cus", "Custom", 0, (int) state.presets.size()))
+        for (auto& p : state.presets)
+            item (p.id, u8 (p.preset.name), 1, true, true, u8 ("Clique para carregar. Lápis = renomear, x = apagar."));
+
+    presets.setEntries (std::move (e));
+}
+
+void MainComponent::refreshTitle()
+{
+    const auto p = findPreset (state.selectedId);
+    juce::String t;
+    if (p) t = p->builtIn && state.selectedId.startsWith ("tg:") ? targets::groupLabel (state.selectedId.fromFirstOccurrenceOf ("tg:", false, false).upToFirstOccurrenceOf (":", false, false)) + " / " + u8 (p->preset.name)
+                                                                 : u8 (p->preset.name);
+    else t = genName.isNotEmpty() ? genName : u8 (state.work.name);
+    if (! p) t << u8 (" (não salvo)");
+    else if (isModified()) t << u8 (" (alterado, não salvo)");
+    if (! state.work.graphic.empty()) t << u8 ("  ·  Wavelet");
+    graph.setTitle (t);
+
+    static int lastMod = -1;
+    const int m = isModified() ? 1 : 0;
+    if (lastMod != m) { lastMod = m; refreshPresetList(); }
+}
+
+void MainComponent::refreshPreamp()
+{
+    preSlider.setValue (state.work.preamp, juce::dontSendNotification);
+    preNum.setValue (state.work.preamp, 1);
+    const double peak = eq::peakDb (state.work, state.graphRate) + state.work.preamp;
+    const auto& pal = lnf.palette();
+    if (! state.eqOn)
+        clipLbl.setText ({}, juce::dontSendNotification);
+    else if (peak > 0.05)
+    {
+        clipLbl.setText (u8 ("Pico +") + juce::String (peak, 1) + u8 (" dB: pode clipar (use Auto)"), juce::dontSendNotification);
+        clipLbl.setColour (juce::Label::textColourId, pal.warn);
+    }
+    else
+    {
+        clipLbl.setText (u8 ("Sem clipping (pico ") + juce::String (peak, 1) + " dB)", juce::dontSendNotification);
+        clipLbl.setColour (juce::Label::textColourId, pal.mut);
+    }
+}
+
+void MainComponent::setTab (const juce::String& t)
+{
+    state.tab = (t == "auto" || t == "easy" || t == "ir") ? t : "bands";
+    tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
+    tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
+    tabEasy.setToggleState (state.tab == "easy", juce::dontSendNotification);
+    tabIr.setToggleState (state.tab == "ir", juce::dontSendNotification);
+    bands.setVisible (state.tab == "bands");
+    autoPanel.setVisible (state.tab == "auto");
+    easyPanel.setVisible (state.tab == "easy");
+    irPanel.setVisible (state.tab == "ir");
+    refreshWaveletBar();
+    refreshTargetOverlay();
+    savePending = true;
+    resized();
+}
+
+void MainComponent::refreshWaveletBar()
+{
+    const bool show = state.tab == "bands" && ! state.work.graphic.empty();
+    waveletLbl.setVisible (show);
+    waveletDel.setVisible (show);
+    if (show)
+        waveletLbl.setText (u8 ("Inclui uma curva Wavelet (GraphicEQ, ") + juce::String ((int) state.work.graphic.size())
+                                + u8 (" pontos). As bandas abaixo somam com ela."), juce::dontSendNotification);
+    resized();
+}
+
+void MainComponent::addBand (double fc, double gain)
+{
+    if ((int) state.work.bands.size() >= BandList::maxBands) { toast ("Limite de bandas atingido.", true); return; }
+    state.work.bands.push_back ({ eq::Type::PK, fc, gain, 1.0, true });
+    graph.setSelected ((int) state.work.bands.size() - 1);
+    workChanged (true);
+}
+
+void MainComponent::applyGenerated (const eq::Preset& p, const juce::String& message)
+{
+    state.work = p;
+    state.selectedId.clear();
+    genName = u8 (p.name);
+    graph.setSelected (0);
+    workChanged (true);
+    refreshPresetList();
+    refreshTargetOverlay();
+    toast (message);
+}
+
+// ---------------------------------------------------------------------------------------------
+// FR, targets e Auto EQ
+
+targets::Nv MainComponent::nvGraph() const
+{
+    return state.nvo.apply (targets::nvDefault());
+}
+
+void MainComponent::refreshFrDisplay()
+{
+    if (state.fr.empty())
+    {
+        frDisp = {};
+        graph.setFr (nullptr);
+        frBtn.setButtonText (u8 ("Carregar FR do fone"));
+        frBtn.setTooltip (u8 ("Resposta em frequência do seu fone (.txt ou .csv com frequência e dB).\n"
+                              "Dois arquivos (L e R) viram a média. O app calcula o Auto EQ de cada target e mostra o fone com o EQ."));
+        frClear.setVisible (false);
+    }
+    else
+    {
+        const auto nv = nvGraph();
+        const auto n = squig::normalize (state.fr.grid, nv.n);
+        frDisp = toFrCurve (state.fr.name, n.smoothed, n.offset);   // como o squiglink desenha: suavizada e normalizada
+        graph.setFr (&frDisp);
+        const double c = nv.n.byHz ? 60.0 : nv.n.db;
+        graph.setFrRange (c - nv.y / 2, c + nv.y / 2);
+        frBtn.setButtonText (state.fr.name);
+        frBtn.setTooltip (u8 ("FR do fone carregada. Clique para trocar."));
+        frClear.setVisible (true);
+    }
+    refreshTargetOverlay();
+    resized();
+}
+
+void MainComponent::refreshTargetOverlay()
+{
+    tgDisp = {};
+    if (! state.fr.empty())
+    {
+        if (state.selectedId.startsWith ("tg:"))
+        {
+            for (auto& t : targets::all())
+                if (t.id() == state.selectedId)
+                {
+                    // alinha o target como o Auto EQ viu (normalização do squiglink do grupo) com a FR desenhada
+                    const auto nvT = state.nvo.apply (targets::nvForGroup (t.group)).n;
+                    const double offT = squig::normalize (t.v, nvT).offset;
+                    const double offFrT = squig::normalize (state.fr.grid, nvT).offset;
+                    const double offFrG = squig::normalize (state.fr.grid, nvGraph().n).offset;
+                    tgDisp = toFrCurve (t.name, t.v, offT - offFrT + offFrG);
+                }
+        }
+        else if (state.tab == "auto" && state.tgGrid.size() == squig::fValues().size())
+        {
+            const auto n = squig::normalize (state.tgGrid, nvGraph().n);
+            tgDisp = toFrCurve (state.tgName, state.tgGrid, n.offset);
+        }
+    }
+    graph.setTarget (tgDisp.empty() ? nullptr : &tgDisp);
+}
+
+void MainComponent::startPresetCalc (bool force)
+{
+    const auto sig = PresetCalculator::makeSignature (state.fr, state.aqPresets, state.nvo);
+    if (! force && sig == calc.signature) return;
+    calc.start (state.fr, state.aqPresets, state.nvo);
+    refreshPresetList();
+    refreshAutoEqStatus();
+}
+
+void MainComponent::onCalcProgress()
+{
+    if (! calc.running())
+    {
+        state.tgCache = calc.results;
+        state.tgCacheSig = calc.signature;
+        savePending = true;
+        // o preset selecionado foi recalculado (restrições novas): mostra a versão nova
+        if (state.selectedId.startsWith ("tg:"))
+            if (auto p = findPreset (state.selectedId)) { state.work = p->preset; workChanged (true); }
+    }
+    refreshPresetList();
+    refreshAutoEqStatus();
+}
+
+void MainComponent::refreshAutoEqStatus()
+{
+    juce::String s;
+    if (state.fr.empty()) s = u8 ("Sem FR do fone: os presets dos targets ficam travados.");
+    else if (calc.running()) s = u8 ("Calculando: ") + juce::String (calc.done()) + "/" + juce::String (calc.total());
+    else
+    {
+        s = juce::String ((int) calc.results.size()) + u8 (" presets prontos");
+        if (PresetCalculator::makeSignature (state.fr, state.aqPresets, state.nvo) != calc.signature)
+            s << u8 (" (restrições mudaram: recalcule)");
+    }
+    autoPanel.setStatus (s);
+}
+
+void MainComponent::setBusy (const juce::String& text)
+{
+    busyLbl.setText (text, juce::dontSendNotification);
+    busyLbl.setVisible (text.isNotEmpty());
+    if (text.isNotEmpty()) busyLbl.toFront (false);
+    resized();
+}
+
+void MainComponent::runManualAutoEq()
+{
+    state.aqManual = autoPanel.manual();
+    if (state.fr.empty()) { toast ("Carregue a FR do seu fone primeiro.", true); return; }
+    if (state.tgGrid.size() != squig::fValues().size()) { toast ("Escolha ou carregue um target.", true); return; }
+
+    setBusy (u8 ("Gerando Auto EQ…"));
+    auto fr = state.fr;
+    auto tg = state.tgGrid;
+    auto name = state.tgName;
+    auto c = state.aqManual;
+    auto nvo = state.nvo;
+    juce::Thread::launch ([safe = juce::Component::SafePointer<MainComponent> (this), fr, tg, name, c, nvo]
+    {
+        juce::String err;
+        auto p = autoeqx::manual (fr, tg, name, c, nvo, err);
+        juce::MessageManager::callAsync ([safe, p, err]
+        {
+            if (safe == nullptr) return;
+            safe->setBusy ({});
+            if (err.isNotEmpty()) { safe->toast (err, true); return; }
+            safe->applyGenerated (p, u8 ("Auto EQ na tela (") + juce::String ((int) p.bands.size())
+                                         + u8 (" bandas). Use Salvar para guardar como preset."));
+        });
+    });
+}
+
+void MainComponent::runEasyEq()
+{
+    const auto* o = easyPanel.currentOption();
+    if (o == nullptr) return;
+    if (state.fr.empty()) { toast ("Carregue a FR do seu fone primeiro.", true); return; }
+
+    setBusy (u8 ("Gerando EasyEQ…"));
+    auto fr = state.fr;
+    auto opt = *o;
+    const bool r5 = easyPanel.rig5128(), add = easyPanel.add();
+    auto base = state.work.bands;
+    const auto areaName = [&]
+    {
+        for (auto& a : targets::easyEq()) if (a.id == easyPanel.area()) return a.name;
+        return juce::String();
+    }();
+    const auto baseName = genName.isNotEmpty() ? genName : u8 (state.work.name);
+    juce::Thread::launch ([safe = juce::Component::SafePointer<MainComponent> (this), fr, opt, r5, add, base, areaName, baseName]
+    {
+        juce::String info, err;
+        auto p = autoeqx::easy (fr, opt, r5, base, add, info, err);
+        const auto label = areaName + " " + opt.name;
+        p.name = (add ? baseName.replace ("EasyEQ ", "") + " + " + label : "EasyEQ " + label).toStdString();
+        juce::MessageManager::callAsync ([safe, p, err, info, label]
+        {
+            if (safe == nullptr) return;
+            safe->setBusy ({});
+            if (err.isNotEmpty()) { safe->toast (err, true); return; }
+            safe->applyGenerated (p, "EasyEQ na tela: " + label + " (" + info + u8 ("). Use Salvar para guardar."));
+        });
+    });
+}
+
+void MainComponent::refreshEasyInfo()
+{
+    const auto* o = easyPanel.currentOption();
+    if (o == nullptr) return;
+    auto hz = [] (const juce::var& v) { return v.toString() == "norm" ? juce::String ("norm") : (double) v >= 1000 ? juce::String ((double) v / 1000.0) + " kHz" : v.toString() + " Hz"; };
+    juce::String s = "Target: " + (easyPanel.rig5128() ? o->t5128 : o->t711) + u8 ("  ·  ") + hz (o->r0) + u8 (" – ") + hz (o->r1);
+    if (state.fr.empty()) s << u8 ("  ·  Carregue a FR do seu fone para usar o EasyEQ.");
+    easyPanel.setInfo (s);
+    easyPanel.setFreeInfo (easyPanel.add() ? u8 ("mantém as ") + juce::String ((int) state.work.bands.size()) + u8 (" bandas atuais e soma até 5")
+                                           : u8 ("substitui tudo · usa até 5 bandas"));
+}
+
+void MainComponent::loadTargetFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Target (.txt / .csv)", juce::File(), "*.txt;*.csv");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this] (const juce::FileChooser& fc)
+    {
+        const auto f = fc.getResult();
+        if (f == juce::File()) return;
+        auto c = squig::tsvParse (f.loadFileAsString().toStdString());
+        if (c.size() < 10) { toast (f.getFileName() + u8 (": não parece um target (frequência, dB)."), true); return; }
+        state.tgGrid = squig::toGrid ({ c });
+        state.tgName = cleanName (f);
+        state.tgId.clear();
+        autoPanel.setTargetChoice ({}, state.tgName);
+        refreshTargetOverlay();
+        savePending = true;
+        toast ("Target carregado: " + state.tgName);
+    });
+}
+
+void MainComponent::loadFr()
+{
+    chooser = std::make_unique<juce::FileChooser> ("FR do fone", juce::File(), "*.txt;*.csv");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+                          [this] (const juce::FileChooser& fc)
+    {
+        if (! fc.getResults().isEmpty()) setFrFromFiles (fc.getResults());
+    });
+}
+
+void MainComponent::setFrFromFiles (const juce::Array<juce::File>& files)
+{
+    std::vector<squig::Curve> curves;
+    for (auto& f : files)
+    {
+        auto c = squig::tsvParse (f.loadFileAsString().toStdString());
+        c.erase (std::remove_if (c.begin(), c.end(), [] (auto& p) { return ! (p.first > 0); }), c.end());
+        if (c.size() < 10) { toast (f.getFileName() + u8 (": não parece uma FR (frequência, dB)."), true); return; }
+        curves.push_back (c);
+    }
+    if (curves.empty()) return;
+
+    auto name = cleanName (files[0]);
+    if (name.endsWithIgnoreCase (" L") || name.endsWithIgnoreCase (" R")) name = name.dropLastCharacters (2).trim();
+    state.fr.name = name;
+    state.fr.grid = squig::toGrid (curves);
+    state.openGroups.addIfNotAlreadyThere ("tj");
+    state.openGroups.addIfNotAlreadyThere ("dev");
+    refreshFrDisplay();
+    startPresetCalc (true);
+    refreshEasyInfo();
+    savePending = true;
+
+    const auto& c = state.aqPresets;
+    toast (u8 ("FR carregada: ") + name + (files.size() > 1 ? u8 (" (média de ") + juce::String (files.size()) + " arquivos)" : juce::String())
+           + u8 (". Calculando os presets (") + juce::String (c.bands) + u8 (" bandas, ") + juce::String (c.f0, 0) + u8 ("–")
+           + juce::String (c.f1, 0) + " Hz, " + juce::String (c.g0, 0) + " a " + juce::String (c.g1, 0) + " dB, Q "
+           + juce::String (c.q0, 1) + " a " + juce::String (c.q1, 1) + u8 ("). Ajuste na aba Auto EQ."));
+}
+
+void MainComponent::clearFr()
+{
+    calc.stop();
+    calc.results.clear();
+    calc.signature.clear();
+    state.fr = {};
+    state.tgCache.clear();
+    state.tgCacheSig.clear();
+    refreshFrDisplay();
+    refreshPresetList();
+    refreshAutoEqStatus();
+    refreshEasyInfo();
+    savePending = true;
+}
+
+void MainComponent::addIr()
+{
+    chooser = std::make_unique<juce::FileChooser> (u8 ("IR (.wav)"), juce::File(), "*.wav");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+                          [this] (const juce::FileChooser& fc)
+    {
+        juce::StringArray errs;
+        int ok = 0;
+        for (auto& f : fc.getResults())
+        {
+            juce::String err;
+            auto it = irs::import (f, err);
+            if (err.isNotEmpty()) { errs.add (err); continue; }
+            state.irs.push_back (it);
+            ++ok;
+        }
+        irPanel.setItems (&state.irs, state.graphRate);
+        applyPending = true;
+        saveNow();
+        if (ok) toast (juce::String (ok) + u8 (" IR(s) adicionada(s). O Equalizer APO aplica antes do EQ."));
+        if (! errs.isEmpty()) toast (errs.joinIntoString (" "), true);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Equalizer APO
+
+void MainComponent::applyToApo()
+{
+    const auto& s = apo.status();
+    if (! s.installed || ! s.writable || ! s.includePresent) return;
+
+    juce::String text;
+    juce::StringArray irErrors;
+    if (state.eqOn)
+    {
+        auto lines = juce::StringArray::fromLines (u8 (eq::toApo (state.work)));
+        const auto irLines = irs::apoLines (state.irs, s.configDir, state.graphRate, irErrors);
+        // ordem: preamp, IRs (sala), EQ do fone
+        if (irLines.isNotEmpty()) lines.insert (1, irLines.trimEnd());
+        text = lines.joinIntoString ("\n");
+    }
+    else
+        text = "# EQ e IRs desligados no MadCatOTR (bypass)\n";
+
+    juce::String err;
+    if (! apo.writeEq (text, err)) { apoError = err; apo.refresh(); }
+    else apoError = irErrors.joinIntoString ("\n");
+    refreshApoUi();
+}
+
+
+void MainComponent::refreshApoUi()
+{
+    const auto& s = apo.status();
+    juce::String text, tip;
+    bool ok = false;
+
+    if (! s.installed)
+    {
+        text = u8 ("Equalizer APO não encontrado");
+        tip = s.error + u8 ("\nClique para baixar o Equalizer APO (1.4.2 ou mais novo).");
+    }
+    else if (! s.writable)
+    {
+        text = u8 ("Dar permissão de escrita");
+        tip = u8 ("O Windows não deixa o app gravar na pasta do Equalizer APO:\n") + s.configDir.getFullPathName()
+            + u8 ("\nClique para liberar (pede confirmação de administrador uma vez).");
+    }
+    else if (! s.includePresent)
+    {
+        text = u8 ("Ativar no Equalizer APO");
+        tip = u8 ("Clique para o Equalizer APO passar a usar o EQ do app.\nO app acrescenta uma linha no config.txt (com backup).");
+    }
+    else if (apoError.isNotEmpty())
+    {
+        text = u8 ("Erro ao gravar");
+        tip = apoError;
+    }
+    else
+    {
+        ok = true;
+        text = u8 ("Equalizer APO: ativo");
+        tip = u8 ("O EQ da tela é gravado em ") + apo.ourFile().getFullPathName()
+            + u8 ("\nO Equalizer APO aplica na hora, nos dispositivos escolhidos no Configurator dele.");
+    }
+
+    apoBtn.setButtonText (text);
+    apoBtn.setTooltip (tip);
+    apoBtn.getProperties().set ("primary", ok);
+    apoBtn.repaint();
+
+    const int others = s.otherActiveLines.size();
+    othersBtn.setVisible (s.installed && s.includePresent && others > 0);
+    othersBtn.setButtonText (juce::String (others) + (others == 1 ? u8 (" outra linha ativa no APO") : u8 (" outras linhas ativas no APO")));
+    othersBtn.setTooltip (u8 ("O config.txt do Equalizer APO tem outros comandos ativos além do MadCatOTR:\n")
+                          + s.otherActiveLines.joinIntoString ("\n").substring (0, 600)
+                          + u8 ("\n\nEles somam com o EQ do app. Clique para ver as opções."));
+    resized();
+}
+
+void MainComponent::onApoButton()
+{
+    const auto& s = apo.status();
+    if (! s.installed)
+    {
+        juce::URL ("https://sourceforge.net/projects/equalizerapo/").launchInDefaultBrowser();
+        return;
+    }
+    if (! s.writable)
+    {
+        confirm (u8 ("Permissão de escrita"),
+                 u8 ("Para o app gravar o EQ, a pasta do Equalizer APO precisa aceitar escrita do seu usuário:\n\n")
+                     + s.configDir.getFullPathName()
+                     + u8 ("\n\nO Windows vai pedir confirmação de administrador uma única vez."),
+                 "Liberar",
+                 [this]
+                 {
+                     juce::String err;
+                     if (apo.grantWriteAccess (err)) { toast (u8 ("Permissão concedida.")); applyPending = true; }
+                     else toast (err, true);
+                     refreshApoUi();
+                 });
+        return;
+    }
+    if (! s.includePresent)
+    {
+        confirm (u8 ("Ativar no Equalizer APO"),
+                 u8 ("O app vai acrescentar a linha\n\n    Include: MadCatOTR.txt\n\nno topo do config.txt do Equalizer APO. "
+                     "Antes, ele guarda uma cópia do config.txt atual (dá para voltar pela engrenagem)."),
+                 "Ativar",
+                 [this]
+                 {
+                     juce::String err;
+                     if (apo.ensureInclude (err)) { toast (u8 ("Ativado. O EQ já está soando.")); applyPending = true; }
+                     else toast (err, true);
+                     refreshApoUi();
+                 });
+        return;
+    }
+
+    juce::PopupMenu m;
+    m.addSectionHeader (apo.ourFile().getFullPathName());
+    m.addItem (1, u8 ("Abrir a pasta do Equalizer APO"));
+    m.addItem (2, u8 ("Gravar de novo agora"));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (apoBtn), [this] (int r)
+    {
+        if (r == 1) apo.status().configDir.startAsProcess();
+        if (r == 2) { apo.refresh(); applyToApo(); toast ("Gravado."); }
+    });
+}
+
+void MainComponent::onOthersButton()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader (u8 ("Linhas ativas no config.txt além do MadCatOTR"));
+    for (auto& l : apo.status().otherActiveLines)
+        m.addItem (l.substring (0, 80), false, false, nullptr);
+    m.addSeparator();
+    m.addItem (u8 ("Deixar só o MadCatOTR ativo (comenta as outras, com backup)"), [this]
+    {
+        confirm (u8 ("Deixar só o MadCatOTR"),
+                 u8 ("As outras linhas do config.txt viram comentário (#). O app guarda uma cópia do config.txt "
+                     "e dá para voltar pela engrenagem > Restaurar o config.txt original."),
+                 "Continuar",
+                 [this]
+                 {
+                     juce::String err;
+                     if (apo.disableOthers (err)) toast (u8 ("Pronto: só o MadCatOTR está ativo no APO."));
+                     else toast (err, true);
+                     applyPending = true;
+                     refreshApoUi();
+                 });
+    });
+    m.addItem (u8 ("Abrir o config.txt"), [this] { apo.configFile().startAsProcess(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (othersBtn));
+}
+
+
+void MainComponent::showBandMenu (int band, juce::Point<int>)
+{
+    if (! juce::isPositiveAndBelow (band, (int) state.work.bands.size())) return;
+    juce::PopupMenu types;
+    const auto cur = state.work.bands[(size_t) band].type;
+    for (auto t : eq::allTypes())
+        types.addItem (eq::typeName (t), true, t == cur, [this, band, t]
+        {
+            auto& b = state.work.bands[(size_t) band];
+            b.type = t;
+            if (! eq::typeHasGain (t)) b.gain = 0.0;
+            bands.refresh();
+            workChanged (false);
+        });
+
+    juce::PopupMenu m;
+    const bool en = state.work.bands[(size_t) band].enabled;
+    m.addSectionHeader ("Banda " + juce::String (band + 1));
+    m.addSubMenu ("Tipo", types);
+    m.addItem (en ? "Desligar" : "Ligar", [this, band] { state.work.bands[(size_t) band].enabled ^= true; bands.refresh(); workChanged (false); });
+    m.addItem ("Zerar o ganho", [this, band] { state.work.bands[(size_t) band].gain = 0.0; bands.refresh(); workChanged (false); });
+    m.addItem ("Remover", [this, band]
+    {
+        state.work.bands.erase (state.work.bands.begin() + band);
+        workChanged (true);
+    });
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition());
+}
+
+void MainComponent::askText (const juce::String& title, const juce::String& message, const juce::String& initial,
+                             std::function<void (juce::String)> onOk)
+{
+    auto* w = new juce::AlertWindow (title, message, juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("t", initial);
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    if (auto* te = w->getTextEditor ("t")) te->selectAll();
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, onOk] (int r)
+    {
+        if (r == 1 && onOk) onOk (w->getTextEditorContents ("t"));
+    }), true);
+}
+
+void MainComponent::confirm (const juce::String& title, const juce::String& message, const juce::String& okText,
+                             std::function<void()> onOk)
+{
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+        .withIconType (juce::MessageBoxIconType::NoIcon)
+        .withTitle (title)
+        .withMessage (message)
+        .withButton (okText, 1)
+        .withButton ("Cancelar", 0)
+        .withAssociatedComponent (this),
+        [safe = juce::Component::SafePointer<MainComponent> (this), onOk] (int r)
+        {
+            if (safe != nullptr && r == 1 && onOk) onOk();
+        });
+}
+
+void MainComponent::toast (const juce::String& text, bool warn)
+{
+    const auto& p = lnf.palette();
+    toastLbl.setText (text, juce::dontSendNotification);
+    toastLbl.setColour (juce::Label::backgroundColourId, warn ? p.ac : p.fg);
+    toastLbl.setColour (juce::Label::textColourId, warn ? p.acf : p.bg);
+    toastLbl.setVisible (true);
+    toastLbl.toFront (false);
+    toastUntil = juce::Time::getMillisecondCounter() + (warn ? 6000u : 2800u);
+    resized();
+}
+
+
+void MainComponent::darkModeSettingChanged()
+{
+    if (state.theme == "system") applyTheme();
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) { savePreset (false); return true; }
+    return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// ações
+
+void MainComponent::savePreset (bool askName)
+{
+    auto* cur = findUser (state.selectedId);
+    if (cur != nullptr && ! askName)
+    {
+        cur->preset.bands = state.work.bands;
+        cur->preset.graphic = state.work.graphic;
+        cur->preset.preamp = state.work.preamp;
+        refreshPresetList();
+        refreshTitle();
+        saveNow();
+        toast (u8 ("Preset \"") + u8 (cur->preset.name) + u8 ("\" salvo."));
+        return;
+    }
+
+    juce::String suggestion = genName;
+    if (suggestion.isEmpty() && state.selectedId.isNotEmpty() && ! state.selectedId.startsWith ("builtin:"))
+        if (auto p = findPreset (state.selectedId)) suggestion = u8 (p->preset.name);
+    if (suggestion.isEmpty())
+    {
+        int n = 0;
+        for (auto& p : state.presets)
+        {
+            auto nm = u8 (p.preset.name);
+            if (nm.startsWith ("Custom ")) n = juce::jmax (n, nm.fromFirstOccurrenceOf ("Custom ", false, false).getIntValue());
+        }
+        suggestion = "Custom " + juce::String (n + 1);
+    }
+
+    auto doSave = [this] (juce::String name)
+    {
+        name = name.trim().substring (0, 48);
+        if (name.isEmpty()) return;
+        StoredPreset sp;
+        sp.id = store::newId();
+        sp.preset = state.work;
+        sp.preset.name = name.toStdString();
+        state.presets.push_back (sp);
+        state.selectedId = sp.id;
+        state.work.name = sp.preset.name;
+        genName.clear();
+        state.openGroups.addIfNotAlreadyThere ("cus");
+        refreshPresetList();
+        refreshTitle();
+        saveNow();
+        toast (u8 ("Preset \"") + name + u8 ("\" criado."));
+    };
+
+    if (askName || genName.isNotEmpty() || state.selectedId.startsWith ("tg:") || state.selectedId.startsWith ("raw:"))
+        askText (u8 ("Salvar como"), u8 ("Nome do preset:"), suggestion, doSave);
+    else
+        doSave (suggestion);
+}
+
+void MainComponent::renamePreset (const juce::String& id)
+{
+    auto* p = findUser (id);
+    if (p == nullptr) return;
+    askText ("Renomear", "Novo nome:", u8 (p->preset.name), [this, id] (juce::String name)
+    {
+        name = name.trim().substring (0, 48);
+        auto* q = findUser (id);
+        if (name.isEmpty() || q == nullptr) return;
+        q->preset.name = name.toStdString();
+        if (state.selectedId == id) state.work.name = q->preset.name;
+        refreshPresetList();
+        refreshTitle();
+        saveNow();
+    });
+}
+
+void MainComponent::deletePreset (const juce::String& id)
+{
+    auto* p = findUser (id);
+    if (p == nullptr) return;
+    confirm ("Apagar preset", u8 ("Apagar \"") + u8 (p->preset.name) + u8 ("\"? O que está na tela continua igual."), "Apagar", [this, id]
+    {
+        auto& v = state.presets;
+        v.erase (std::remove_if (v.begin(), v.end(), [&] (const StoredPreset& s) { return s.id == id; }), v.end());
+        if (state.selectedId == id) { state.selectedId.clear(); genName = u8 (state.work.name); }
+        refreshPresetList();
+        refreshTitle();
+        saveNow();
+    });
+}
+
+void MainComponent::importFiles()
+{
+    chooser = std::make_unique<juce::FileChooser> (u8 ("Importar presets (.txt)"), juce::File(), "*.txt");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+                          [this] (const juce::FileChooser& fc)
+    {
+        int ok = 0, wavelets = 0;
+        juce::StringArray bad, warnings;
+        juce::String firstId;
+        for (auto& f : fc.getResults())
+        {
+            auto r = eq::parseApo (f.loadFileAsString().toStdString());
+            if (r.preset.bands.empty() && r.preset.graphic.empty()) { bad.add (f.getFileName()); continue; }
+            StoredPreset sp;
+            sp.id = store::newId();
+            sp.preset = r.preset;
+            sp.preset.name = cleanName (f).toStdString();
+            if ((int) sp.preset.bands.size() > BandList::maxBands) sp.preset.bands.resize ((size_t) BandList::maxBands);
+            if (! sp.preset.graphic.empty()) ++wavelets;
+            state.presets.push_back (sp);
+            if (firstId.isEmpty()) firstId = sp.id;
+            for (auto& w : r.warnings) warnings.addIfNotAlreadyThere (u8 (w));
+            ++ok;
+        }
+        state.openGroups.addIfNotAlreadyThere ("cus");
+        if (firstId.isNotEmpty()) selectPreset (firstId);
+        refreshPresetList();
+        saveNow();
+
+        if (ok == 0 && bad.isEmpty()) return;
+        juce::String msg = juce::String (ok) + u8 (" arquivo(s) importado(s)");
+        if (wavelets) msg << " (" << wavelets << " Wavelet)";
+        msg << ".";
+        if (! bad.isEmpty()) msg << u8 (" Sem filtros: ") << bad.joinIntoString (", ") << ".";
+        if (! warnings.isEmpty()) msg << " " << warnings.joinIntoString (" ");
+        toast (msg, ! bad.isEmpty() || ! warnings.isEmpty());
+    });
+}
+
+void MainComponent::exportMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (u8 ("PEQ (.txt do Equalizer APO / Squiglink)"), [this] { exportPreset (false); });
+    m.addItem (u8 ("Wavelet (GraphicEQ .txt)"), [this] { exportPreset (true); });
+    m.addSeparator();
+    m.addItem (u8 ("Curva do gráfico (.csv)"), [this] { exportCurveCsv(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (exportBtn));
+}
+
+void MainComponent::exportPreset (bool wavelet)
+{
+    const auto p = findPreset (state.selectedId);
+    const auto base = juce::File::createLegalFileName (p ? u8 (p->preset.name) : genName.isNotEmpty() ? genName : juce::String ("preset"));
+    const auto name = base + (wavelet ? " Wavelet" : "");
+    chooser = std::make_unique<juce::FileChooser> (wavelet ? "Exportar Wavelet" : "Exportar PEQ",
+        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name + ".txt"), "*.txt");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this, wavelet] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f == juce::File()) return;
+        if (! f.hasFileExtension ("txt")) f = f.withFileExtension ("txt");
+        const auto text = wavelet ? u8 (eq::graphicLine (toWavelet (state.work))) + "\n" : u8 (eq::toApo (state.work, false));
+        if (f.replaceWithText (text)) toast ("Exportado: " + f.getFileName());
+        else toast (u8 ("Não foi possível gravar ") + f.getFullPathName(), true);
+    });
+}
+
+void MainComponent::exportCurveCsv()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Baixar curva",
+        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("MadCatOTR curva.csv"), "*.csv");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f == juce::File()) return;
+        if (! f.hasFileExtension ("csv")) f = f.withFileExtension ("csv");
+        const double fs = state.graphRate;
+        const bool withFr = ! frDisp.empty();
+        juce::String out;
+        out << "frequency,eq_db,eq_with_preamp_db" << (withFr ? ",fr_db,fr_plus_eq_db" : "") << "\n";
+        for (double hz = 20.0; hz <= 20000.0 * 1.0001; hz *= std::pow (2.0, 1.0 / 48.0))
+        {
+            const double e = state.eqOn ? eq::presetResponseDb (state.work, hz, fs) : 0.0;
+            out << juce::String (hz, 2) << "," << juce::String (e, 4) << "," << juce::String (e + (state.eqOn ? state.work.preamp : 0.0), 4);
+            if (withFr) out << "," << juce::String (frDisp.at (hz), 4) << "," << juce::String (frDisp.at (hz) + e, 4);
+            out << "\n";
+        }
+        if (f.replaceWithText (out)) toast ("Curva salva: " + f.getFileName());
+        else toast (u8 ("Não foi possível gravar ") + f.getFullPathName(), true);
+    });
+}
+
+void MainComponent::exportFrCsv()
+{
+    if (state.fr.empty()) { toast ("Nenhuma FR carregada.", true); return; }
+    chooser = std::make_unique<juce::FileChooser> ("Baixar FR",
+        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (state.fr.name + ".csv"), "*.csv");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f == juce::File()) return;
+        juce::String out = "frequency,raw\n";
+        const auto& fv = squig::fValues();
+        for (size_t i = 0; i < fv.size(); ++i) out << juce::String (fv[i], 2) << "," << juce::String (state.fr.grid[i], 3) << "\n";
+        if (f.replaceWithText (out)) toast ("FR salva: " + f.getFileName());
+    });
+}
+
+void MainComponent::showGearMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (u8 ("Baixar a FR do fone (.csv)"), ! state.fr.empty(), false, [this] { exportFrCsv(); });
+    m.addSeparator();
+    m.addItem (u8 ("Abrir a pasta de config do Equalizer APO"), apo.status().installed, false,
+               [this] { apo.status().configDir.startAsProcess(); });
+    m.addItem (u8 ("Abrir o Configurator do Equalizer APO (escolher dispositivos)"), apo.status().installed, false, [this]
+    {
+        auto exe = apo.status().configDir.getParentDirectory().getChildFile ("Configurator.exe");
+        if (exe.existsAsFile()) exe.startAsProcess();
+        else toast (u8 ("Configurator.exe não encontrado."), true);
+    });
+    m.addItem (u8 ("Deixar só o MadCatOTR ativo no config.txt"), apo.status().installed, false, [this]
+    {
+        confirm (u8 ("Deixar só o MadCatOTR"),
+                 u8 ("As outras linhas do config.txt viram comentário (#), com backup."), "Continuar", [this]
+        {
+            juce::String err;
+            if (apo.disableOthers (err)) toast (u8 ("Pronto.")); else toast (err, true);
+            applyPending = true;
+            refreshApoUi();
+        });
+    });
+    m.addItem (u8 ("Restaurar o config.txt original"), apo.hasBackup(), false, [this]
+    {
+        confirm (u8 ("Restaurar o config.txt"),
+                 u8 ("Volta o config.txt do Equalizer APO para como estava antes do app mexer nele. "
+                     "O EQ do app deixa de soar até você ativar de novo."), "Restaurar", [this]
+        {
+            juce::String err;
+            if (apo.restoreBackup (err)) toast (u8 ("config.txt restaurado.")); else toast (err, true);
+            refreshApoUi();
+        });
+    });
+    m.addSeparator();
+    m.addItem (u8 ("Abrir a pasta de dados do app (presets e IRs)"), [] { store::stateFile().getParentDirectory().startAsProcess(); });
+    m.addItem (u8 ("Sobre o MadCatOTR"), [this]
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+            .withIconType (juce::MessageBoxIconType::NoIcon)
+            .withTitle ("MadCatOTR " + juce::JUCEApplication::getInstance()->getApplicationVersion())
+            .withMessage (u8 ("EQ paramétrico e Wavelet para fones, com Auto EQ, EasyEQ e IRs, usando o Equalizer APO como motor.\n"
+                              "Os filtros são calculados como no APO, então o gráfico bate com a medição.\n\n"
+                              "Auto EQ: motor do squiglink (BSD Zero Clause), o mesmo do MadCatEQ."))
+            .withButton ("OK", 1)
+            .withAssociatedComponent (this), nullptr);
+    });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (gear));
+}
+
+// ---------------------------------------------------------------------------------------------
+// visual
+
+void MainComponent::applyTheme()
+{
+    const bool dark = state.theme == "dark" || (state.theme != "light" && juce::Desktop::getInstance().isDarkModeActive());
+    lnf.setPalette (dark ? Palette::dark() : Palette::light());
+    themeLight.setToggleState (state.theme == "light", juce::dontSendNotification);
+    themeDark.setToggleState (state.theme == "dark", juce::dontSendNotification);
+    if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+        w->setBackgroundColour (lnf.palette().bg);
+    sendLookAndFeelChange();
+    irPanel.setItems (&state.irs, state.graphRate);
+    refreshPresetList();
+    refreshPreamp();
+    repaint();
+}
+
+void MainComponent::timerCallback()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+
+    // grava no APO 120 ms depois da última mudança (arrastar não regrava a cada pixel)
+    if (applyPending && now - lastChangeMs > 120)
+    {
+        applyPending = false;
+        applyToApo();
+    }
+    if (savePending && now - lastChangeMs > 1500 && ! calc.running()) saveNow();
+
+    if (toastLbl.isVisible() && now > toastUntil) toastLbl.setVisible (false);
+
+    // a cada 3 s, confere se o APO ou o config.txt mudaram por fora
+    if (++ticks % 60 == 0)
+    {
+        const auto before = apo.status();
+        apo.refresh();
+        const auto& after = apo.status();
+        if (before.installed != after.installed || before.writable != after.writable
+            || before.includePresent != after.includePresent || before.otherActiveLines != after.otherActiveLines)
+        {
+            refreshApoUi();
+            if (after.includePresent && after.writable) applyPending = true;
+        }
+        if (after.installed && after.includePresent && after.writable && ! apo.ourFile().existsAsFile())
+            applyPending = true;
+    }
+}
+
+void MainComponent::paint (juce::Graphics& g)
+{
+    const auto& p = lnf.palette();
+    g.fillAll (p.bg);
+
+    if (catMask.isValid())
+    {
+        auto area = getLocalBounds().toFloat().reduced (getWidth() * 0.1f, getHeight() * 0.1f);
+        auto t = juce::RectanglePlacement (juce::RectanglePlacement::centred).getTransformToFit (catMask.getBounds().toFloat(), area);
+        g.setColour (p.fg.withAlpha (lnf.isDark() ? 0.07f : 0.08f));
+        g.drawImageTransformed (catMask, t, true);
+    }
+
+    g.setColour (p.fg);
+    g.setFont (MadCatLookAndFeel::uiFont (20.0f, true));
+    g.drawText ("MadCatOTR", headerArea, juce::Justification::centredLeft);
+    const float tw = juce::GlyphArrangement::getStringWidth (MadCatLookAndFeel::uiFont (20.0f, true), "MadCatOTR");
+    g.setColour (p.mut);
+    g.setFont (MadCatLookAndFeel::uiFont (13.0f));
+    g.drawText ("EQ para Equalizer APO", headerArea.withTrimmedLeft ((int) tw + 10), juce::Justification::centredLeft);
+    g.drawFittedText ("Preamp\ndB", preLblArea, juce::Justification::centredTop, 2);
+}
+
+void MainComponent::resized()
+{
+    auto all = getLocalBounds().reduced (16);
+    if (all.getWidth() > 1040) all = all.withSizeKeepingCentre (1040, all.getHeight());
+
+    auto head = all.removeFromTop (32);
+    headerArea = head;
+    gear.setBounds (head.removeFromRight (28).withSizeKeepingCentre (28, 28));
+    head.removeFromRight (10);
+    themeDark.setBounds (head.removeFromRight (28).withSizeKeepingCentre (28, 28));
+    head.removeFromRight (6);
+    themeLight.setBounds (head.removeFromRight (28).withSizeKeepingCentre (28, 28));
+    all.removeFromTop (10);
+
+    auto row = all.removeFromTop (38);
+    {
+        const auto f = MadCatLookAndFeel::uiFont (15.0f, true);
+        auto width = [&] (const juce::String& s) { return (int) juce::GlyphArrangement::getStringWidth (f, s) + 64; };
+        apoBtn.setBounds (row.removeFromLeft (width (apoBtn.getButtonText())));
+        row.removeFromLeft (8);
+        eqOnBtn.setBounds (row.removeFromLeft (width (eqOnBtn.getButtonText()) - 24));
+        row.removeFromLeft (8);
+        rateBox.setBounds (row.removeFromRight (130).reduced (0, 4));
+        row.removeFromRight (8);
+        if (othersBtn.isVisible())
+            othersBtn.setBounds (row.removeFromLeft (juce::jmin (row.getWidth(), width (othersBtn.getButtonText()) - 20)));
+    }
+    all.removeFromTop (12);
+
+    // lateral
+    auto side = all.removeFromLeft (210);
+    all.removeFromLeft (16);
+    auto frRow = side.removeFromTop (38);
+    if (frClear.isVisible())
+    {
+        frClear.setBounds (frRow.removeFromRight (24).withSizeKeepingCentre (24, 24));
+        frRow.removeFromRight (6);
+    }
+    frBtn.setBounds (frRow);
+    side.removeFromTop (10);
+    presets.setBounds (side);
+
+    // editor
+    auto bar = all.removeFromBottom (38);
+    all.removeFromBottom (10);
+    const int graphH = juce::jlimit (250, 460, (int) (all.getHeight() * 0.48));
+    auto top = all.removeFromTop (graphH);
+    auto pre = top.removeFromRight (64);
+    top.removeFromRight (8);
+    graph.setBounds (top);
+    csvBtn.setBounds (top.getRight() - 36, top.getY() + 6, 30, 30);
+
+    preAuto.setBounds (pre.removeFromBottom (28));
+    pre.removeFromBottom (6);
+    preNum.setBounds (pre.removeFromBottom (28));
+    pre.removeFromBottom (4);
+    preLblArea = pre.removeFromTop (34);
+    preSlider.setBounds (pre);
+
+    all.removeFromTop (10);
+    auto tabs = all.removeFromTop (32);
+    const int tw = 104;
+    for (auto* t : { &tabBands, &tabAuto, &tabEasy, &tabIr }) { t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (6); }
+    all.removeFromTop (8);
+
+    auto content = all;
+    if (waveletLbl.isVisible())
+    {
+        auto wr = content.removeFromTop (28);
+        waveletDel.setBounds (wr.removeFromRight (150));
+        waveletLbl.setBounds (wr);
+        content.removeFromTop (4);
+    }
+    bands.setBounds (content);
+    autoPanel.setBounds (all);
+    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 170)));
+    irPanel.setBounds (all);
+
+    const int bw = 112;
+    saveBtn.setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (8);
+    saveAsBtn.setBounds (bar.removeFromLeft (bw + 18)); bar.removeFromLeft (8);
+    importBtn.setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (8);
+    exportBtn.setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (8);
+    clipLbl.setBounds (bar);
+
+    busyLbl.setBounds (getLocalBounds());
+    if (toastLbl.isVisible())
+    {
+        const auto f = MadCatLookAndFeel::uiFont (14.0f);
+        const int textW = (int) juce::GlyphArrangement::getStringWidth (f, toastLbl.getText());
+        const int w = juce::jmin (getWidth() - 40, textW + 36);
+        const int lines = juce::jmin (5, textW / juce::jmax (1, w - 36) + 1);
+        const int h = 18 * lines + 18;
+        toastLbl.setBounds ((getWidth() - w) / 2, getHeight() - h - 20, w, h);
+    }
+}

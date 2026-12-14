@@ -1,0 +1,159 @@
+// MadCatOTR - janela principal (layout no modelo do MadCatEQ: presets à esquerda, editor à direita).
+#pragma once
+
+#include <JuceHeader.h>
+#include "ApoBridge.h"
+#include "AutoEqService.h"
+#include "BandList.h"
+#include "EqGraph.h"
+#include "FrCurve.h"
+#include "Panels.h"
+#include "PresetStore.h"
+#include "Targets.h"
+#include "Theme.h"
+
+// Lista lateral: grupos por marca (como o MadCatEQ), com subgrupos e os presets do usuário.
+class PresetList : public juce::Component
+{
+public:
+    struct Entry
+    {
+        juce::String id, label;
+        int level = 0;            // 0 = grupo, 1 = subgrupo/preset, 2 = preset em subgrupo
+        bool header = false, open = false, enabled = true, user = false, selected = false, modified = false;
+        juce::String count, tip;
+    };
+
+    PresetList();
+    void setEntries (std::vector<Entry> e);
+    void resized() override;
+
+    std::function<void (const juce::String&)> onPick, onRename, onDelete, onToggleGroup;
+
+private:
+    void layout();
+    juce::Viewport view;
+    juce::Component content;
+    std::vector<Entry> entries;
+    juce::OwnedArray<juce::TextButton> buttons;
+    juce::OwnedArray<juce::Label> counts;
+    std::unique_ptr<juce::TextButton> ren, del;
+};
+
+class MainComponent : public juce::Component,
+                      private juce::Timer,
+                      private juce::DarkModeSettingListener
+{
+public:
+    MainComponent();
+    ~MainComponent() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+
+    void saveNow();
+
+private:
+    // estado
+    void workChanged (bool structural);
+    void selectPreset (const juce::String& id);
+    std::optional<StoredPreset> findPreset (const juce::String& id) const;
+    StoredPreset* findUser (const juce::String& id);
+    bool isModified() const;
+    void refreshPresetList();
+    void refreshTitle();
+    void refreshPreamp();
+    void setTab (const juce::String& t);
+    void refreshWaveletBar();
+
+    // FR, targets e Auto EQ
+    targets::Nv nvGraph() const;
+    void refreshFrDisplay();
+    void refreshTargetOverlay();
+    void startPresetCalc (bool force);
+    void onCalcProgress();
+    void runManualAutoEq();
+    void runEasyEq();
+    void loadTargetFile();
+    void refreshAutoEqStatus();
+    void refreshEasyInfo();
+
+    // Equalizer APO
+    void applyToApo();
+    void refreshApoUi();
+    void onApoButton();
+    void onOthersButton();
+
+    // ações
+    void savePreset (bool askName);
+    void renamePreset (const juce::String& id);
+    void deletePreset (const juce::String& id);
+    void importFiles();
+    void exportMenu();
+    void exportPreset (bool wavelet);
+    void exportCurveCsv();
+    void exportFrCsv();
+    void loadFr();
+    void setFrFromFiles (const juce::Array<juce::File>& files);
+    void clearFr();
+    void addIr();
+    void showGearMenu();
+    void showBandMenu (int band, juce::Point<int> screenPos);
+    void addBand (double fc, double gain);
+    void applyGenerated (const eq::Preset& p, const juce::String& message);
+
+    // visual
+    void applyTheme();
+    void darkModeSettingChanged() override;
+    void timerCallback() override;
+
+    void askText (const juce::String& title, const juce::String& message, const juce::String& initial,
+                  std::function<void (juce::String)> onOk);
+    void confirm (const juce::String& title, const juce::String& message, const juce::String& okText,
+                  std::function<void()> onOk);
+    void toast (const juce::String& text, bool warn = false);
+    void setBusy (const juce::String& text);
+
+    MadCatLookAndFeel lnf;
+    AppState state;
+    ApoBridge apo;
+    PresetCalculator calc;
+    eq::FrCurve frDisp, tgDisp;
+    juce::Image catMask;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::TooltipWindow tooltips { this, 700 };
+
+    // cabeçalho
+    juce::TextButton themeLight, themeDark, gear;
+    // linha de estado
+    juce::TextButton apoBtn, eqOnBtn, othersBtn;
+    juce::ComboBox rateBox;
+    // lateral
+    juce::TextButton frBtn, frClear;
+    PresetList presets;
+    // editor
+    EqGraph graph;
+    juce::TextButton csvBtn;
+    juce::Slider preSlider;
+    NumberField preNum;
+    juce::TextButton preAuto { "Auto" };
+    juce::TextButton tabBands { "Bandas" }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" };
+    BandList bands;
+    juce::Label waveletLbl;
+    juce::TextButton waveletDel { "Remover Wavelet" };
+    AutoEqPanel autoPanel;
+    EasyEqPanel easyPanel;
+    IrPanel irPanel;
+    juce::TextButton saveBtn { "Salvar" }, saveAsBtn { juce::String::fromUTF8 ("Salvar como\xe2\x80\xa6") },
+                     importBtn { "Importar" }, exportBtn { "Exportar" };
+    juce::Label clipLbl, toastLbl, busyLbl;
+
+    juce::String apoError, genName;
+    bool applyPending = false, savePending = false;
+    juce::uint32 lastChangeMs = 0, toastUntil = 0;
+    int ticks = 0;
+    juce::Rectangle<int> headerArea, preLblArea;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
+};

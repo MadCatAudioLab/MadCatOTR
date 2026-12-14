@@ -1,0 +1,100 @@
+# Desenvolvimento do MadCatOTR
+
+Guia para alterar o app sem medo. Se for mexer em algo, comece pela tabela "Onde mexer".
+
+## Como o app funciona
+
+O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equalizer APO e grava em
+`<pasta config do APO>\MadCatOTR.txt`. O `config.txt` do APO ganha uma linha `Include: MadCatOTR.txt`
+(com backup do original). O APO percebe que o arquivo mudou e recarrega sozinho, então cada edição soa na hora.
+
+```
+ Interface (JUCE)  ──>  Preset (bandas, preamp, GraphicEQ, IRs)  ──>  texto do APO  ──>  MadCatOTR.txt  ──>  Equalizer APO
+        ▲                          │
+        └──── gráfico: mesmas fórmulas de filtro do APO (EqCore)
+```
+
+## Estrutura
+
+| Pasta / arquivo | O que é |
+|---|---|
+| `Source/EqCore.*` | Núcleo do EQ em C++ puro (sem JUCE): tipos de filtro, fórmulas iguais às do APO, leitura e escrita do formato APO/AutoEQ/Wavelet. |
+| `Source/Squig.*` | Motor de Auto EQ, suavização e normalização (porte linha a linha do squig.link usado no MadCatEQ). C++ puro. |
+| `Source/FrCurve.*` | Leitura de arquivos de FR (txt/csv), média L/R. |
+| `Source/Targets.*` | Lista de targets (vem de `Resources/targets.json`), marcas, presets prontos e tabela do EasyEQ. |
+| `Source/AutoEqService.*` | Liga o motor à interface: cálculo dos presets por target em segundo plano, Auto EQ manual, EasyEQ. |
+| `Source/ApoBridge.*` | Tudo que toca no Equalizer APO: achar a pasta, gravar, Include, backup, desativar outras linhas, desinstalar. |
+| `Source/ApoElevate_win.cpp` | Pede UAC uma vez para liberar a pasta do APO (só se o instalador não tiver liberado). |
+| `Source/IrStore.*` | IRs: guarda os `.wav`, converte para a taxa do dispositivo e gera as linhas `Convolution:`. |
+| `Source/PresetStore.*` | Estado salvo em `%APPDATA%\MadCatOTR\state.json` (presets, FR, opções). |
+| `Source/MainComponent.*` | Janela principal: lista de presets, abas, botões, importar/exportar. |
+| `Source/EqGraph.*`, `BandList.*`, `Panels.*` | Gráfico, tabela de bandas, abas Auto EQ / EasyEQ / IR. |
+| `Source/Theme.*` | Cores (claro/escuro), fontes, ícones e desenho dos controles. |
+| `Resources/` | Gato (fundo), ícone, targets. Arquivos aqui entram no `.exe` via `juce_add_binary_data` no `CMakeLists.txt`. |
+| `Tests/` | Testes do núcleo e conferências contra o APO e contra o MadCatEQ. |
+| `installer/MadCatOTR.iss` | Instalador (Inno Setup). |
+| `.github/workflows/build.yml` | Build automático no Windows, instalador, `.zip` e Release. |
+
+## Onde mexer
+
+| Quero… | Arquivo |
+|---|---|
+| Adicionar/atualizar targets | `Resources/targets.json` (lista de `{g: marca, n: nome, v: 480 valores em dB}` na grade de `Squig::fValues()`). |
+| Mudar marcas, ordem ou presets prontos | `Source/Targets.cpp` (`brands()`, presets RAW). |
+| Mudar restrições padrão do Auto EQ | `Source/AutoEqService.cpp` (`presetsDefault`, `squigDefault`, `autoEqDefault`). |
+| Mudar o EasyEQ (regiões, estilos, faixas) | `Source/Targets.cpp` (`easyEq()`). |
+| Mudar cores ou fontes | `Source/Theme.cpp` (`Palette::light/dark`). |
+| Mudar textos da interface | Procure o texto nos `.cpp`. Textos com acento usam `u8("...")` ou `juce::String::fromUTF8("...")`: **sempre** use um dos dois, senão o JUCE acusa erro em Debug. |
+| Novo tipo de filtro | `EqCore.h` (enum `Type`), `EqCore.cpp` (`coefsFor`, nomes, leitura/escrita) e um teste em `Tests/EqTests.cpp` + `Tests/check_apo.py`. |
+| Algo novo no texto mandado ao APO | `MainComponent::applyToApo` monta a ordem: Preamp, IRs, filtros. |
+
+## Compilar
+
+**Windows** (o alvo do app): Visual Studio 2022 com *Desenvolvimento para desktop com C++* e CMake 3.22+.
+
+```bat
+build.bat
+```
+
+ou na mão:
+
+```bat
+cmake -B build -A x64
+cmake --build build --config Release
+build\Release\eq_tests.exe
+```
+
+O `.exe` fica em `build\MadCatOTR_artefacts\Release\MadCatOTR.exe`. Na primeira vez o CMake baixa o JUCE 9.0.7 sozinho
+(ou use uma cópia local com `-DMADCAT_JUCE_DIR=C:/caminho/JUCE`). O runtime do Visual C++ vai embutido: o `.exe` roda sozinho.
+
+**Linux** (útil para desenvolver a interface): o app compila e roda; sem o APO ele grava numa pasta de simulação
+(`~/MadCatOTR-APO-sim`, ou a pasta da variável `MADCATOTR_APO_DIR`). Dependências no Ubuntu:
+`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libfreetype-dev libfontconfig1-dev libasound2-dev libgl1-mesa-dev`.
+
+## Testes
+
+- `eq_tests`: fórmulas dos filtros, leitura do formato APO/AutoEQ/Wavelet, ida e volta do texto.
+- `eq_tests --dump | python3 Tests/check_apo.py`: compara a curva do app com uma reimplementação independente do APO (tem que dar diferença < 1e-6 dB).
+- `Tests/squig_compare.js` + `Tests/SquigCli.cpp` + `Tests/squig_diff.py`: comparam o Auto EQ em C++ com o JavaScript do MadCatEQ
+  (`node Tests/squig_compare.js MadCatEQ.html Resources/targets.json saida/`, depois rode o `SquigCli` em cada caso e o `squig_diff.py`). Use quando mexer em `Squig.cpp`.
+
+Os dois primeiros rodam no GitHub a cada push.
+
+## Lançar uma versão
+
+1. Mude `project(MadCatOTR VERSION x.y.z)` no `CMakeLists.txt`.
+2. Faça o commit, crie a tag e envie: `git tag v0.1.1 && git push origin main --tags`.
+3. O GitHub Actions compila, gera `MadCatOTR-x.y.z-setup.exe` e `MadCatOTR-x.y.z-portatil.zip` e publica a Release (marcada como pré-lançamento enquanto for fase de testes; tire a marcação no `build.yml` quando sair da fase de testes).
+
+Sem tag, cada push também gera os arquivos: eles ficam na execução, aba *Actions*, em *Artifacts*.
+
+## Cuidados
+
+- **Nunca** grave o `config.txt` do APO direto: use `ApoBridge`, que faz backup, preserva a codificação do arquivo e grava de forma atômica.
+- O gráfico só é confiável se `EqCore` continuar igual ao APO. Qualquer mudança lá precisa passar no `check_apo.py`.
+- A taxa de amostragem escolhida no app deve ser a do dispositivo no Windows: o APO calcula os filtros nessa taxa e as IRs são convertidas para ela.
+
+## Próximas fases (do plano)
+
+- Fase 2: simulação de salas (IRs de sala, que já entram pela aba IR).
+- Android: o `EqCore` e o `Squig` são C++ puro e podem ser reaproveitados no DSP do app Android.

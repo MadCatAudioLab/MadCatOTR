@@ -1,0 +1,73 @@
+// MadCatOTR - tabela das bandas (liga/desliga, tipo, frequência, ganho, Q).
+#pragma once
+
+#include <JuceHeader.h>
+#include "EqCore.h"
+
+class NumberField : public juce::TextEditor
+{
+public:
+    NumberField();
+    void setValue (double v, int decimals);
+    std::function<void (double)> onCommit;
+    std::function<void()> onFocusIn;
+    void focusGained (FocusChangeType t) override { TextEditor::focusGained (t); if (onFocusIn) onFocusIn(); }
+    double minV = -1e9, maxV = 1e9;
+
+    bool keyPressed (const juce::KeyPress&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    double step = 0.1;
+
+private:
+    void commit();
+    double last = 0;
+    int dec = 1;
+};
+
+class BandRow : public juce::Component
+{
+public:
+    BandRow();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    void show (int index, const eq::Band& b, bool selected);
+
+    juce::Label num;
+    juce::ToggleButton on;
+    juce::ComboBox type;
+    NumberField fc, gain, q;
+    juce::TextButton del;
+    bool isSelected = false;
+    std::function<void()> onFocus;
+};
+
+class BandList : public juce::Component
+{
+public:
+    BandList();
+
+    void setPreset (eq::Preset* p) { preset = p; refresh(); }
+    void setSelected (int i);
+    void refresh();   // atualiza valores (e recria linhas se o número de bandas mudou)
+
+    std::function<void (int)> onSelect;
+    std::function<void()> onEdit;
+    std::function<void()> onAdd;
+
+    void resized() override;
+    void paint (juce::Graphics&) override;
+
+    static constexpr int rowH = 34, headH = 24, maxBands = 31;
+
+private:
+    void layoutRows();
+    eq::Preset* preset = nullptr;
+    int selected = 0;
+
+    juce::Viewport view;
+    juce::Component content;
+    juce::OwnedArray<BandRow> rows;
+    juce::TextButton add { "Banda" };
+};

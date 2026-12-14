@@ -1,0 +1,252 @@
+#include "ApoBridge.h"
+
+#if JUCE_WINDOWS
+bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode);   // ApoElevate_win.cpp
+#endif
+
+namespace
+{
+    enum class Enc { utf8, utf8Bom, utf16le };
+
+    Enc detectEncoding (const juce::File& f)
+    {
+        juce::MemoryBlock mb;
+        if (! f.loadFileAsData (mb) || mb.getSize() < 2) return Enc::utf8;
+        auto* b = static_cast<const unsigned char*> (mb.getData());
+        if (mb.getSize() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) return Enc::utf8Bom;
+        if (b[0] == 0xFF && b[1] == 0xFE) return Enc::utf16le;
+        return Enc::utf8;
+    }
+
+    juce::MemoryBlock encode (const juce::String& text, Enc enc)
+    {
+        juce::MemoryOutputStream out;
+        if (enc == Enc::utf16le)
+            out.writeText (text, true, true, nullptr);   // UTF-16 com BOM
+        else
+            out.writeText (text, false, enc == Enc::utf8Bom, nullptr);
+        return out.getMemoryBlock();
+    }
+
+    juce::String eol()
+    {
+       #if JUCE_WINDOWS
+        return "\r\n";
+       #else
+        return "\n";
+       #endif
+    }
+}
+
+ApoBridge::ApoBridge() { refresh(); }
+
+juce::File ApoBridge::findConfigDir()
+{
+    if (auto env = juce::SystemStats::getEnvironmentVariable ("MADCATOTR_APO_DIR", {}); env.isNotEmpty())
+        return juce::File (env);
+
+   #if JUCE_WINDOWS
+    const juce::String key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\EqualizerAPO\\ConfigPath";
+    auto path = juce::WindowsRegistry::getValue (key, {}, juce::WindowsRegistry::WoW64_64bit);
+    if (path.isEmpty())
+        path = juce::WindowsRegistry::getValue (key, {}, juce::WindowsRegistry::WoW64_32bit);
+    if (path.isNotEmpty())
+        return juce::File (path);
+
+    return juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory)
+               .getChildFile ("EqualizerAPO").getChildFile ("config");
+   #else
+    // Fora do Windows (desenvolvimento): uma pasta que simula a do APO.
+    auto d = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("MadCatOTR-APO-sim");
+    if (! d.getChildFile ("config.txt").existsAsFile())
+    {
+        d.createDirectory();
+        d.getChildFile ("config.txt").replaceWithText (juce::String::fromUTF8 ("# simulação do config.txt do Equalizer APO\nPreamp: 0 dB\n"));
+    }
+    return d;
+   #endif
+}
+
+bool ApoBridge::isOurInclude (const juce::String& t)
+{
+    if (! t.startsWithIgnoreCase ("Include")) return false;
+    auto rest = t.fromFirstOccurrenceOf (":", false, false).trim().unquoted();
+    return rest.equalsIgnoreCase (ourFileName);
+}
+
+ApoBridge::Status ApoBridge::refresh()
+{
+    Status s;
+    s.configDir = findConfigDir();
+    const auto cfg = s.configDir.getChildFile ("config.txt");
+    s.installed = s.configDir.isDirectory() && cfg.existsAsFile();
+
+    if (! s.installed)
+    {
+        s.error = juce::String::fromUTF8 ("Equalizer APO não encontrado em ") + s.configDir.getFullPathName();
+        st = s;
+        return st;
+    }
+
+    // teste real de escrita (a permissão da pasta é o que importa)
+    auto probe = s.configDir.getNonexistentChildFile ("madcatotr-probe", ".tmp", false);
+    s.writable = probe.create().wasOk();
+    if (s.writable) probe.deleteFile();
+    // se a pasta aceita escrita mas o nosso arquivo já existe sem permissão, também conta
+    if (s.writable && ourFile().existsAsFile() && ! ourFile().hasWriteAccess()) s.writable = false;
+
+    juce::StringArray lines;
+    lines.addLines (cfg.loadFileAsString());
+    for (auto& l : lines)
+    {
+        auto t = l.trim();
+        if (t.isEmpty() || t.startsWithChar ('#')) continue;
+        if (isOurInclude (t)) { s.includePresent = true; continue; }
+        s.otherActiveLines.add (t);
+    }
+
+    st = s;
+    return st;
+}
+
+bool ApoBridge::writeAtomically (const juce::File& f, const juce::String& text, juce::String& error)
+{
+    const Enc enc = f.existsAsFile() ? detectEncoding (f) : Enc::utf8;
+    const auto data = encode (text, enc);
+
+    juce::TemporaryFile tmp (f, juce::TemporaryFile::useHiddenFile);
+    if (! tmp.getFile().replaceWithData (data.getData(), data.getSize()))
+    {
+        error = juce::String::fromUTF8 ("Não foi possível gravar em ") + f.getParentDirectory().getFullPathName();
+        return false;
+    }
+    if (! tmp.overwriteTargetFileWithTemporary())
+    {
+        error = juce::String::fromUTF8 ("Não foi possível substituir ") + f.getFullPathName();
+        return false;
+    }
+    return true;
+}
+
+bool ApoBridge::writeEq (const juce::String& apoText, juce::String& error)
+{
+    if (! st.installed) { error = st.error; return false; }
+
+    juce::String text;
+    text << juce::String::fromUTF8 ("# MadCatOTR: arquivo gerado pelo app. Não edite à mão: ele é regravado a cada mudança.") << eol()
+         << juce::StringArray::fromLines (apoText).joinIntoString (eol());
+    return writeAtomically (ourFile(), text, error);
+}
+
+bool ApoBridge::makeBackupOnce (juce::String& error)
+{
+    if (backupFile().existsAsFile()) return true;
+    if (! configFile().copyFileTo (backupFile()))
+    {
+        error = juce::String::fromUTF8 ("Não foi possível fazer o backup do config.txt.");
+        return false;
+    }
+    return true;
+}
+
+bool ApoBridge::hasBackup() const { return backupFile().existsAsFile(); }
+
+bool ApoBridge::ensureInclude (juce::String& error)
+{
+    refresh();
+    if (! st.installed) { error = st.error; return false; }
+    if (st.includePresent) return true;
+    if (! makeBackupOnce (error)) return false;
+
+    // No topo, antes de qualquer "Device:", para valer em todos os dispositivos do APO.
+    juce::StringArray lines;
+    lines.addLines (configFile().loadFileAsString());
+    lines.insert (0, includeLine);
+    lines.insert (0, "# MadCatOTR (linha abaixo acrescentada pelo app)");
+
+    if (! writeAtomically (configFile(), lines.joinIntoString (eol()) + eol(), error)) return false;
+    refresh();
+    return st.includePresent;
+}
+
+bool ApoBridge::disableOthers (juce::String& error)
+{
+    refresh();
+    if (! st.installed) { error = st.error; return false; }
+    if (! makeBackupOnce (error)) return false;
+
+    juce::StringArray lines;
+    lines.addLines (configFile().loadFileAsString());
+    bool hasInclude = false;
+    for (auto& l : lines)
+    {
+        auto t = l.trim();
+        if (t.isEmpty() || t.startsWithChar ('#')) continue;
+        if (isOurInclude (t)) { hasInclude = true; continue; }
+        l = "# [desativado pelo MadCatOTR] " + l;
+    }
+    if (! hasInclude) lines.insert (0, includeLine);
+
+    if (! writeAtomically (configFile(), lines.joinIntoString (eol()) + eol(), error)) return false;
+    refresh();
+    return true;
+}
+
+bool ApoBridge::restoreBackup (juce::String& error)
+{
+    if (! hasBackup()) { error = juce::String::fromUTF8 ("Não há backup do config.txt feito pelo app."); return false; }
+    const auto text = backupFile().loadFileAsString();
+    if (! writeAtomically (configFile(), text, error)) return false;
+    backupFile().deleteFile();
+    refresh();
+    return true;
+}
+
+bool ApoBridge::grantWriteAccess (juce::String& error)
+{
+   #if JUCE_WINDOWS
+    unsigned long code = 1;
+    if (! madcatRunElevatedGrant (st.configDir.getFullPathName().toWideCharPointer(), code))
+    {
+        error = juce::String::fromUTF8 ("A permissão não foi concedida (o pedido de administrador foi cancelado?).");
+        return false;
+    }
+    if (code != 0)
+    {
+        error = "O icacls terminou com erro " + juce::String ((int) code) + ".";
+        return false;
+    }
+    refresh();
+    if (! st.writable) { error = juce::String::fromUTF8 ("A pasta continua sem permissão de escrita."); return false; }
+    return true;
+   #else
+    error = juce::String::fromUTF8 ("Só no Windows.");
+    return false;
+   #endif
+}
+
+bool ApoBridge::removeEverything (juce::String& error)
+{
+    refresh();
+    if (! st.installed) return true;   // nada a desfazer
+
+    const juce::String disabledTag ("# [desativado pelo MadCatOTR] ");
+    juce::StringArray lines, out;
+    lines.addLines (configFile().loadFileAsString());
+    bool changed = false;
+    for (auto& l : lines)
+    {
+        const auto t = l.trim();
+        if (isOurInclude (t) || t.startsWith ("# MadCatOTR (linha abaixo")) { changed = true; continue; }
+        if (l.startsWith (disabledTag)) { out.add (l.substring (disabledTag.length())); changed = true; continue; }
+        out.add (l);
+    }
+    while (out.size() > 0 && out[out.size() - 1].trim().isEmpty()) out.remove (out.size() - 1);
+    if (changed && ! writeAtomically (configFile(), out.joinIntoString (eol()) + eol(), error)) return false;
+
+    ourFile().deleteFile();
+    st.configDir.getChildFile ("MadCatOTR-IR").deleteRecursively();
+    backupFile().deleteFile();
+    refresh();
+    return true;
+}

@@ -1,0 +1,63 @@
+// MadCatOTR - ponte com o Equalizer APO.
+//
+// O app não processa áudio: grava o EQ em <config do APO>\MadCatOTR.txt e garante que o
+// config.txt tenha "Include: MadCatOTR.txt". O APO percebe a mudança do arquivo e recarrega
+// sozinho, então cada edição soa em tempo real.
+#pragma once
+
+#include <JuceHeader.h>
+
+class ApoBridge
+{
+public:
+    static constexpr const char* ourFileName = "MadCatOTR.txt";
+    static constexpr const char* includeLine = "Include: MadCatOTR.txt";
+
+    struct Status
+    {
+        bool installed = false;        // pasta de config com config.txt encontrada
+        bool writable = false;         // dá para gravar na pasta sem ser administrador
+        bool includePresent = false;   // config.txt já inclui o nosso arquivo
+        juce::File configDir;
+        juce::StringArray otherActiveLines;   // linhas ativas do config.txt que não são nossas
+        juce::String error;
+    };
+
+    ApoBridge();
+
+    Status refresh();
+    const Status& status() const { return st; }
+
+    // Grava o EQ (texto do APO). Escrita atômica: o APO nunca lê um arquivo pela metade.
+    bool writeEq (const juce::String& apoText, juce::String& error);
+
+    // Acrescenta o Include no topo do config.txt (faz backup na primeira vez).
+    bool ensureInclude (juce::String& error);
+
+    // Comenta as outras linhas ativas do config.txt (com backup) para só o MadCatOTR atuar.
+    bool disableOthers (juce::String& error);
+
+    // Volta o config.txt do backup feito pelo app.
+    bool restoreBackup (juce::String& error);
+    bool hasBackup() const;
+
+    // Desinstalação: tira o Include e o comentário do app, reativa as linhas que o app desativou
+    // e apaga MadCatOTR.txt e a pasta MadCatOTR-IR. Não mexe em mais nada do config.txt.
+    bool removeEverything (juce::String& error);
+
+    // Windows: pede elevação (UAC) uma vez e dá permissão de escrita na pasta para os usuários.
+    bool grantWriteAccess (juce::String& error);
+
+    juce::File ourFile() const { return st.configDir.getChildFile (ourFileName); }
+    juce::File configFile() const { return st.configDir.getChildFile ("config.txt"); }
+    juce::File backupFile() const { return st.configDir.getChildFile ("config.txt.madcatotr-backup"); }
+
+    static juce::File findConfigDir();
+
+private:
+    bool makeBackupOnce (juce::String& error);
+    static bool isOurInclude (const juce::String& trimmedLine);
+    static bool writeAtomically (const juce::File& f, const juce::String& text, juce::String& error);
+
+    Status st;
+};

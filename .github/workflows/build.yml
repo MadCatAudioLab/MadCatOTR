@@ -1,0 +1,91 @@
+# Compila o MadCatOTR no Windows a cada push e pull request.
+# - Gera o instalador (.exe) e a versão portátil (.zip) como artefatos da execução.
+# - Ao criar uma tag "v*" (ex.: v0.1.1), publica os dois arquivos numa Release do GitHub.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    name: Testes do núcleo (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar e rodar os testes do motor de EQ e do Auto EQ
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -ISource Tests/EqTests.cpp Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp -o eq_tests
+          ./eq_tests
+          ./eq_tests --dump | python3 Tests/check_apo.py
+
+  windows:
+    name: App Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(MadCatOTR VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Cache do JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-9.0.7-${{ runner.os }}
+
+      - name: Configurar (CMake + Visual Studio)
+        run: cmake -B build -A x64
+
+      - name: Compilar (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Testes
+        run: build\Release\eq_tests.exe
+        shell: cmd
+
+      - name: Versão portátil (.zip)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build\MadCatOTR_artefacts\Release\MadCatOTR.exe -DestinationPath "dist\MadCatOTR-${{ steps.ver.outputs.version }}-portatil.zip"
+
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          } else { $iscc = "iscc" }
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DBuildDir=$PWD\build\MadCatOTR_artefacts\Release" installer\MadCatOTR.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Guardar os arquivos desta execução
+        uses: actions/upload-artifact@v4
+        with:
+          name: MadCatOTR-${{ steps.ver.outputs.version }}-windows
+          path: dist/*
+
+      - name: Publicar Release (só em tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          prerelease: true
+          name: MadCatOTR ${{ steps.ver.outputs.version }} (versão de testes)
+          body: |
+            Versão inicial de testes. Pode ter bugs: se algo falhar, abra uma issue com o que você fez e um print.
+
+            **Instalar:** baixe `MadCatOTR-${{ steps.ver.outputs.version }}-setup.exe` e execute (precisa do Equalizer APO instalado).
+            **Sem instalar:** baixe o `.zip` portátil, extraia e abra `MadCatOTR.exe`.

@@ -1,0 +1,84 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(MadCatOTR VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Windows: runtime estático, o .exe roda sem instalar o Visual C++ Redistributable
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+# ---- JUCE ------------------------------------------------------------------------------------
+# Por padrão baixa o JUCE 9.0.7 do GitHub na primeira configuração.
+# Para usar uma cópia local:  cmake -B build -DMADCAT_JUCE_DIR=C:/caminho/JUCE
+set(MADCAT_JUCE_DIR "" CACHE PATH "Pasta de uma cópia local do JUCE (opcional)")
+if(MADCAT_JUCE_DIR)
+    add_subdirectory(${MADCAT_JUCE_DIR} juce)
+else()
+    include(FetchContent)
+    FetchContent_Declare(juce
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 9.0.7
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(juce)
+endif()
+
+# ---- núcleo do EQ (C++ puro) e testes -------------------------------------------------------
+add_library(madcat_eq STATIC Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp)
+target_include_directories(madcat_eq PUBLIC Source)
+
+add_executable(eq_tests Tests/EqTests.cpp)
+target_link_libraries(eq_tests PRIVATE madcat_eq)
+enable_testing()
+add_test(NAME eq_tests COMMAND eq_tests)
+
+# ---- app -------------------------------------------------------------------------------------
+juce_add_gui_app(MadCatOTR
+    PRODUCT_NAME "MadCatOTR"
+    COMPANY_NAME "MadCat Audio Lab"
+    BUNDLE_ID "com.madcataudiolab.madcatotr"
+    ICON_BIG Resources/icon.png
+    VERSION ${PROJECT_VERSION})
+
+juce_generate_juce_header(MadCatOTR)
+
+juce_add_binary_data(MadCatOTRData SOURCES Resources/cat.jpg Resources/targets.json)
+
+target_sources(MadCatOTR PRIVATE
+    Source/Main.cpp
+    Source/MainComponent.cpp
+    Source/EqGraph.cpp
+    Source/BandList.cpp
+    Source/Theme.cpp
+    Source/ApoBridge.cpp
+    Source/ApoElevate_win.cpp
+    Source/PresetStore.cpp
+    Source/Targets.cpp
+    Source/AutoEqService.cpp
+    Source/IrStore.cpp
+    Source/Panels.cpp)
+
+target_compile_definitions(MadCatOTR PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:MadCatOTR,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:MadCatOTR,JUCE_VERSION>"
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+target_link_libraries(MadCatOTR
+    PRIVATE
+        madcat_eq
+        MadCatOTRData
+        juce::juce_gui_basics
+        juce::juce_audio_basics
+        juce::juce_audio_formats
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+if(WIN32)
+    target_link_libraries(MadCatOTR PRIVATE shell32)
+endif()
