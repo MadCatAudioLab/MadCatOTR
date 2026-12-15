@@ -459,6 +459,8 @@ namespace
         { "Nenhum Custom ainda: use o + ou o Salvar.", "No Custom yet: use + or Save." },
         { "Sem EQ", "No EQ" },
         { "Calculando os presets: ", "Calculating presets: " },
+        { "Salva em Custom o que está no gráfico, já com nome.\nCom um Custom selecionado, atualiza esse Custom.", "Saves what is on the graph to Custom, already named.\nWith a Custom selected, updates that Custom." },
+        { "Salvo em Custom: ", "Saved to Custom: " },
         { "Idioma: English", "Language: Português" }
         };
         return d;

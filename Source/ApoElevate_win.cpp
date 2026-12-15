@@ -41,6 +41,40 @@ bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode)
     return true;
 }
 
+// Abre o próprio MadCatOTR como administrador (um pedido do Windows). false = não abriu ou foi cancelado.
+bool madcatRunElevatedSelf (const wchar_t* exe, const wchar_t* params)
+{
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof (sei);
+    sei.fMask = SEE_MASK_NOASYNC;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe;
+    sei.lpParameters = params;
+    sei.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW (&sei)) return true;
+    return GetLastError() == ERROR_CANCELLED;   // a pessoa disse "Não": não é falta do arquivo
+}
+
+// Abre o Device Selector com os módulos do Qt dele (pasta que contém "platforms"), sem variáveis do Qt de outros programas.
+bool madcatRunDeviceSelector (const wchar_t* exe, const wchar_t* dir, const wchar_t* qtPlugins)
+{
+    for (auto* v : { L"QT_QPA_PLATFORM", L"QT_QPA_PLATFORMTHEME", L"QT_STYLE_OVERRIDE", L"QT_PLUGIN_PATH", L"QT_QPA_PLATFORM_PLUGIN_PATH" })
+        SetEnvironmentVariableW (v, nullptr);
+    if (qtPlugins != nullptr && *qtPlugins != 0)
+    {
+        SetEnvironmentVariableW (L"QT_PLUGIN_PATH", qtPlugins);
+        SetEnvironmentVariableW (L"QT_QPA_PLATFORM_PLUGIN_PATH", (std::wstring (qtPlugins) + L"\\platforms").c_str());
+    }
+    std::wstring cmd = L"\"" + std::wstring (exe) + L"\"";
+    STARTUPINFOW si {};
+    si.cb = sizeof (si);
+    PROCESS_INFORMATION pi {};
+    if (! CreateProcessW (exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir, &si, &pi)) return false;
+    CloseHandle (pi.hThread);
+    CloseHandle (pi.hProcess);
+    return true;
+}
+
 // Quantos dispositivos estão com o Equalizer APO instalado (marcados no Device Selector).
 // O APO cria uma subchave por dispositivo em HKLM\SOFTWARE\EqualizerAPO\Child APOs. -1 = não deu para ler.
 int madcatApoDeviceCount()
@@ -129,12 +163,12 @@ std::vector<MadcatMic> madcatListMics()
                 const auto desc = regString (props, L"{a45c254e-df1c-4efd-8020-67d146a850e0},2");    // "Microfone"
                 const auto iface = regString (props, L"{b3f8fa53-0004-438e-9003-51a46e139bfc},6");   // "Realtek Audio"
                 m.name = iface.empty() ? desc : (desc.empty() ? iface : desc + L" (" + iface + L")");
-                // PKEY_AudioEngine_DeviceFormat: WAVEFORMATEX; nSamplesPerSec no byte 4
+                // PKEY_AudioEngine_DeviceFormat: WAVEFORMATEX, com um cabeçalho de 8 ou 12 bytes antes
                 BYTE fmt[128];
                 DWORD fsz = sizeof (fmt), type = 0;
                 if (RegQueryValueExW (props, L"{f19f064d-082c-4e27-bc73-6882a1bb8e4c},0", nullptr, &type, fmt, &fsz) == ERROR_SUCCESS
-                    && type == REG_BINARY && fsz >= 8)
-                    m.rate = (unsigned) fmt[4] | ((unsigned) fmt[5] << 8) | ((unsigned) fmt[6] << 16) | ((unsigned) fmt[7] << 24);
+                    && type == REG_BINARY)
+                    m.rate = madcatRateFromFormat (fmt, fsz);
                 RegCloseKey (props);
             }
             m.apo = fxHasEqualizerApo (dev) || childApoHas (m.guid);

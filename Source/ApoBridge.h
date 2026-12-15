@@ -73,6 +73,7 @@ public:
     // Device Selector do APO (onde se marcam os dispositivos). Pede administrador ao abrir.
     juce::File deviceSelectorExe() const;
     bool openDeviceSelector();
+    bool launchDeviceSelectorNow();   // já elevado (MadCatOTR.exe --device-selector)
 
 private:
     bool makeBackupOnce (juce::String& error);

@@ -132,6 +132,7 @@ void PresetList::setEntries (std::vector<Entry> e)
             content.addAndMakeVisible (*ren);
             content.addAndMakeVisible (*del);
             ren->getProperties().set ("row", buttons.size() - 1);
+            b->getProperties().set ("trimRight", 44);
         }
         if (inPage && en.header && en.id == "grp:cus")
         {
@@ -285,8 +286,8 @@ MainComponent::MainComponent()
 
     presets.onPick = [this] (const juce::String& id)
     {
-        // celular: tocar no preset ligado desliga (não há o item Flat na lista)
-        selectPreset (kMobile && id == state.selectedId ? store::builtIns().front().id : id);
+        // tocar no preset ligado desliga (não há o item Flat na lista; o reset do gráfico também zera)
+        selectPreset (id == state.selectedId ? store::builtIns().front().id : id);
     };
     presets.onAddCustom = [this] { savePreset (true); };
     presets.setInPage (kMobile);
@@ -333,6 +334,10 @@ MainComponent::MainComponent()
         toast (u8 ("Flat e preamp 0. A âncora volta ao original."));
     };
     addAndMakeVisible (resetBtn);
+    roundIcon (diskBtn, "save", u8 ("Salva em Custom o que está no gráfico, já com nome.\nCom um Custom selecionado, atualiza esse Custom."));
+    diskBtn.getProperties().set ("solid", true);
+    diskBtn.onClick = [this] { quickSave(); };
+    addAndMakeVisible (diskBtn);
 
     // preamp
     preSlider.setSliderStyle (kMobile ? juce::Slider::LinearHorizontal : juce::Slider::LinearVertical);
@@ -714,9 +719,6 @@ void MainComponent::refreshPresetList()
         return x.open;
     };
 
-    if (! kMobile)   // no celular, o reset do gráfico já zera o EQ
-        for (auto& b : store::builtIns()) item (b.id, u8 (b.preset.name), 0, true, false, u8 ("Sem EQ."));
-
     const juce::String lockTip = hasFr ? u8 ("Calculando o Auto EQ deste target…") : u8 ("Carregue a FR do seu fone para calcular este preset.");
     auto targetItems = [&] (const juce::String& g, int level)
     {
@@ -780,7 +782,7 @@ void MainComponent::refreshTitle()
     if (p) t = p->builtIn && state.selectedId.startsWith ("tg:") ? targets::groupLabel (state.selectedId.fromFirstOccurrenceOf ("tg:", false, false).upToFirstOccurrenceOf (":", false, false)) + " / " + u8 (p->preset.name)
                                                                  : u8 (p->preset.name);
     else t = genName.isNotEmpty() ? genName : u8 (state.work.name);
-    if (kMobile && state.selectedId.startsWith ("builtin:") && ! isModified()) t = u8 ("Sem EQ");
+    if (state.selectedId.startsWith ("builtin:") && ! isModified()) t = u8 ("Sem EQ");
     if (! p) t << u8 (" (não salvo)");
     else if (isModified()) t << u8 (" (alterado, não salvo)");
     if (! state.work.graphic.empty()) t << u8 ("  ·  Wavelet");
@@ -1829,6 +1831,15 @@ void MainComponent::savePreset (bool askName)
         return;
     }
 
+    const auto suggestion = suggestedName();
+    if (askName || genName.isNotEmpty() || state.selectedId.startsWith ("tg:") || state.selectedId.startsWith ("raw:"))
+        askText (u8 ("Salvar como"), u8 ("Nome do preset:"), suggestion, [this] (juce::String name) { createCustom (name); });
+    else
+        createCustom (suggestion);
+}
+
+juce::String MainComponent::suggestedName() const
+{
     juce::String suggestion = genName;
     if (suggestion.isEmpty() && state.selectedId.isNotEmpty() && ! state.selectedId.startsWith ("builtin:"))
         if (auto p = findPreset (state.selectedId)) suggestion = u8 (p->preset.name);
@@ -1842,30 +1853,58 @@ void MainComponent::savePreset (bool askName)
         }
         suggestion = "Custom " + juce::String (n + 1);
     }
+    return suggestion;
+}
 
-    auto doSave = [this] (juce::String name)
+void MainComponent::createCustom (const juce::String& wanted)
+{
+    const auto name = wanted.trim().substring (0, 80);
+    if (name.isEmpty()) return;
+    StoredPreset sp;
+    sp.id = store::newId();
+    sp.preset = state.work;
+    sp.preset.name = name.toStdString();
+    state.presets.push_back (sp);
+    state.selectedId = sp.id;
+    state.work.name = sp.preset.name;
+    genName.clear();
+    state.openGroups.addIfNotAlreadyThere ("cus");
+    refreshPresetList();
+    refreshTitle();
+    saveNow();
+    toast (u8 ("Salvo em Custom: ") + name);
+}
+
+// "Subs Profundo + Vozes Claras"; vazio se houver bandas que não são do EasyEQ.
+static juce::String easyName (const std::vector<eq::Band>& bands)
+{
+    juce::StringArray n;
+    if (! plainBands (bands).empty()) return {};
+    for (int a = 0; a < easyfit::numAreas; ++a)
+        for (auto& b : bands)
+            if (easyeq::areaOf (b.easy) == a) { n.add (easyeq::label (a, easyeq::optionOf (b.easy))); break; }
+    return n.joinIntoString (" + ");
+}
+
+void MainComponent::quickSave()
+{
+    if (auto* cur = findUser (state.selectedId))
     {
-        name = name.trim().substring (0, 48);
-        if (name.isEmpty()) return;
-        StoredPreset sp;
-        sp.id = store::newId();
-        sp.preset = state.work;
-        sp.preset.name = name.toStdString();
-        state.presets.push_back (sp);
-        state.selectedId = sp.id;
-        state.work.name = sp.preset.name;
-        genName.clear();
-        state.openGroups.addIfNotAlreadyThere ("cus");
-        refreshPresetList();
-        refreshTitle();
-        saveNow();
-        toast (u8 ("Preset \"") + name + u8 ("\" criado."));
+        // nome automático do EasyEQ acompanha as regiões; nome escolhido pela pessoa não muda
+        const auto before = easyName (cur->preset.bands), now = easyName (state.work.bands);
+        if (before.isNotEmpty() && now.isNotEmpty() && u8 (cur->preset.name) == before)
+            cur->preset.name = state.work.name = now.toStdString();
+        savePreset (false);
+        return;
+    }
+    const auto base = suggestedName();
+    auto taken = [this] (const juce::String& n)
+    {
+        return std::any_of (state.presets.begin(), state.presets.end(), [&] (auto& p) { return u8 (p.preset.name) == n; });
     };
-
-    if (askName || genName.isNotEmpty() || state.selectedId.startsWith ("tg:") || state.selectedId.startsWith ("raw:"))
-        askText (u8 ("Salvar como"), u8 ("Nome do preset:"), suggestion, doSave);
-    else
-        doSave (suggestion);
+    auto name = base;
+    for (int i = 2; taken (name); ++i) name = base + " " + juce::String (i);
+    createCustom (name);
 }
 
 void MainComponent::renamePreset (const juce::String& id)
@@ -2422,6 +2461,7 @@ void MainComponent::resized()
     csvBtn.setBounds (top.getRight() - 36, top.getY() + 6, 30, 30);
     resetBtn.setBounds (csvBtn.getBounds().translated (-34, 0));
     anchorBtn.setBounds (resetBtn.getBounds().translated (-34, 0));
+    diskBtn.setBounds (top.getRight() - 38, top.getBottom() - 56, 32, 32);
 
     preAuto.setBounds (pre.removeFromBottom (28));
     pre.removeFromBottom (6);
@@ -2574,7 +2614,8 @@ void MainComponent::layoutPage()
     graph.setBounds (g);
     auto corner = juce::Rectangle<int> (g.getRight() - 36, g.getY() + 6, 30, 30);
     for (auto* b : { &lockBtn, &csvBtn, &resetBtn, &anchorBtn }) { b->setBounds (corner); corner.translate (-34, 0); }
-    clipLbl.setBounds (g.getX() + 8, g.getBottom() - 48, g.getWidth() - 16, 20);
+    diskBtn.setBounds (g.getRight() - 38, g.getBottom() - 56, 32, 32);
+    clipLbl.setBounds (g.getX() + 8, g.getBottom() - 48, g.getWidth() - 52, 20);
 
     row = take (30, 12);
     preLblArea = row.removeFromLeft (56);

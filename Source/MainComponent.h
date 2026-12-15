@@ -131,6 +131,8 @@ private:
 
     // ações
     void savePreset (bool askName);
+    void createCustom (const juce::String& name);
+    juce::String suggestedName() const;
     void renamePreset (const juce::String& id);
     void deletePreset (const juce::String& id);
     void importFiles();
@@ -213,7 +215,8 @@ private:
     int keyboardShift = 0;
     // editor
     EqGraph graph;
-    juce::TextButton csvBtn, anchorBtn, resetBtn;
+    juce::TextButton csvBtn, anchorBtn, resetBtn, diskBtn;
+    void quickSave();   // disquete: salva o gráfico em Custom, sem perguntar o nome
     // Âncora como A/B: ligada = preset original na tela; desligar volta à última edição (anchorEdit).
     bool anchorOn = false, anchorApplying = false;
     eq::Preset anchorEdit;

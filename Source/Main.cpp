@@ -18,7 +18,7 @@ public:
     bool moreThanOneInstanceAllowed() override
     {
         const auto c = getCommandLineParameters();
-        return c.contains ("--remove-apo-include") || c.contains ("--setup-apo");
+        return c.contains ("--remove-apo-include") || c.contains ("--setup-apo") || c.contains ("--device-selector");
     }
 
     void initialise (const juce::String& commandLine) override
@@ -32,6 +32,14 @@ public:
             juce::String err;
             const bool ok = apo.ensureInclude (err) && apo.disableOthers (err);
             setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+        // Aberto pelo próprio app, como administrador: só abre o Device Selector do APO e sai.
+        if (commandLine.contains ("--device-selector"))
+        {
+            ApoBridge apo;
+            setApplicationReturnValue (apo.launchDeviceSelectorNow() ? 0 : 1);
             quit();
             return;
         }

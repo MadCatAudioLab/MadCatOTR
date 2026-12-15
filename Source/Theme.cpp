@@ -133,6 +133,8 @@ void MadCatLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
     const juce::String just = b.getProperties()["align"].toString();
     auto tr = r.reduced (b.getProperties()["tight"] ? 4.0f : juce::jmin (14.0f, r.getHeight() * 0.4f), 0);
 
+    tr.removeFromRight ((float) b.getProperties()["trimRight"]);   // espaço dos botões por cima (lápis e x)
+
     if (icon.isNotEmpty())
     {
         const float s = 16.0f;

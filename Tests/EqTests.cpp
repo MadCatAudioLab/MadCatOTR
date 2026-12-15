@@ -4,6 +4,7 @@
 #include "../Source/FrCurve.h"
 #include "../Source/EasyFit.h"
 #include "../Source/Squig.h"
+#include "../Source/MicInfo.h"
 
 #include <cmath>
 #include <cstdio>
@@ -126,6 +127,15 @@ int main (int argc, char** argv)
         CHECK (near (n.at (1000), 0, 1e-12));
         auto a = eq::averageFr ({ c, eq::normalizeAt (c, 1000, 80) }, "m");
         CHECK (near (a.at (1000), 80, 1e-9));
+    }
+
+    // ---- taxa do microfone no registro do Windows ----
+    {
+        const unsigned char blob[] = { 0x41,0,0,0, 1,0,0,0, 40,0,0,0, 0xfe,0xff, 2,0, 0x80,0xbb,0,0, 0,0xee,2,0, 4,0, 16,0, 22,0, 16,0 };
+        CHECK (madcatRateFromFormat (blob, sizeof (blob)) == 48000);            // com cabeçalho e tamanho
+        CHECK (madcatRateFromFormat (blob + 4, sizeof (blob) - 4) == 48000);
+        CHECK (madcatRateFromFormat (blob + 12, sizeof (blob) - 12) == 48000);  // só o WAVEFORMATEX
+        CHECK (madcatRateFromFormat (blob, 10) == 0);
     }
 
     // ---- EasyEQ por região ----

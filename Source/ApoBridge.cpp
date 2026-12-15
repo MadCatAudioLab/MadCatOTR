@@ -4,6 +4,8 @@
 
 #if JUCE_WINDOWS
 bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode);   // ApoElevate_win.cpp
+bool madcatRunElevatedSelf (const wchar_t* exe, const wchar_t* params);           // ApoElevate_win.cpp
+bool madcatRunDeviceSelector (const wchar_t* exe, const wchar_t* dir, const wchar_t* qtPlugins);   // ApoElevate_win.cpp
 int madcatApoDeviceCount();                                                       // ApoElevate_win.cpp
 #endif
 
@@ -273,7 +275,33 @@ juce::File ApoBridge::deviceSelectorExe() const
 bool ApoBridge::openDeviceSelector()
 {
     const auto exe = deviceSelectorExe();
-    return exe.existsAsFile() && exe.startAsProcess();
+    if (! exe.existsAsFile()) return false;
+   #if JUCE_WINDOWS
+    // Em alguns PCs o Device Selector não acha os módulos do Qt ("no Qt platform plugin could be initialized").
+    // Ele pede administrador, e um processo elevado não herda as variáveis de ambiente: por isso o próprio
+    // MadCatOTR sobe elevado e o abre já com a pasta certa.
+    const auto self = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    return madcatRunElevatedSelf (self.getFullPathName().toWideCharPointer(), L"--device-selector");
+   #else
+    return exe.startAsProcess();
+   #endif
+}
+
+bool ApoBridge::launchDeviceSelectorNow()
+{
+    refresh();
+    const auto exe = deviceSelectorExe();
+    if (! exe.existsAsFile()) return false;
+   #if JUCE_WINDOWS
+    const auto dir = exe.getParentDirectory();
+    juce::File plugins;   // pasta que contém platforms\qwindows.dll
+    for (auto& f : dir.findChildFiles (juce::File::findFiles, true, "qwindows.dll"))
+        if (f.getParentDirectory().getFileName().equalsIgnoreCase ("platforms")) { plugins = f.getParentDirectory().getParentDirectory(); break; }
+    const auto path = plugins == juce::File() ? juce::String() : plugins.getFullPathName();
+    return madcatRunDeviceSelector (exe.getFullPathName().toWideCharPointer(), dir.getFullPathName().toWideCharPointer(), path.toWideCharPointer());
+   #else
+    return exe.startAsProcess();
+   #endif
 }
 
 juce::File ApoBridge::rnnoiseDll()
