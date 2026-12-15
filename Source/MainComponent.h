@@ -201,7 +201,7 @@ private:
     };
     Page page;
     juce::Viewport pageView;
-    juce::TextButton lockBtn, openAuto { "Auto EQ" }, openEasy { "EasyEQ" };
+    juce::TextButton lockBtn, tabPresets { u8 ("Presets") };
     juce::Label calcLbl;
     bool editing = false;   // cadeado aberto: pontos do gráfico e tabela de bandas
     void setupPage();

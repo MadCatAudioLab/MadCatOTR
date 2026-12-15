@@ -832,7 +832,14 @@ void MainComponent::refreshPreamp()
 
 void MainComponent::setTab (const juce::String& t)
 {
-    if (kMobile) { refreshPage(); return; }
+    if (kMobile)
+    {
+        state.tab = (t == "presets" || t == "auto" || t == "easy") ? t : "bands";
+        savePending = true;
+        refreshPage();
+        refreshTargetOverlay();
+        return;
+    }
     state.tab = (t == "auto" || t == "easy" || (! kMobile && t == "room") || (! kMobile && t == "ir") || (! kMobile && t == "mic")) ? t : "bands";
     tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
     tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
@@ -856,7 +863,7 @@ void MainComponent::setTab (const juce::String& t)
 
 void MainComponent::refreshWaveletBar()
 {
-    const bool show = (kMobile ? editing : state.tab == "bands") && ! state.work.graphic.empty();
+    const bool show = state.tab == "bands" && ! state.work.graphic.empty();
     waveletLbl.setVisible (show);
     waveletDel.setVisible (show);
     if (show)
@@ -939,7 +946,7 @@ void MainComponent::refreshTargetOverlay()
                     tgDisp = toFrCurve (t.name, t.v, offT - offFrT + offFrG);
                 }
         }
-        else if ((kMobile ? isOpen ("ui:auto") : state.tab == "auto") && state.tgGrid.size() == squig::fValues().size())
+        else if (state.tab == "auto" && state.tgGrid.size() == squig::fValues().size())
         {
             const auto n = squig::normalize (state.tgGrid, nvGraph().n);
             tgDisp = toFrCurve (state.tgName, state.tgGrid, n.offset);
@@ -2535,22 +2542,21 @@ void MainComponent::resized()
 
 void MainComponent::setupPage()
 {
-    pill (openAuto, "autoeq");
-    pill (openEasy, "wand");
-    openAuto.onClick = [this] { toggleOpen ("ui:auto"); };
-    openEasy.onClick = [this] { toggleOpen ("ui:easy"); };
+    tabPresets.getProperties().set ("bold", true);
+    tabPresets.onClick = [this] { setTab ("presets"); };
+    addAndMakeVisible (tabPresets);
     roundIcon (lockBtn, "lock", u8 ("Liberar edição"));
     lockBtn.onClick = [this] { editing = ! editing; refreshPage(); };
     calcLbl.setFont (MadCatLookAndFeel::uiFont (12.5f));
     calcLbl.setJustificationType (juce::Justification::centred);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &lockBtn, &openAuto, &openEasy }) addAndMakeVisible (*c);
+    addAndMakeVisible (lockBtn);
     addChildComponent (calcLbl);
 
     // tudo o que está na tela passa para dentro da página; aviso e "calculando" ficam por cima
     const auto children = getChildren();
     for (auto* c : children)
         if (c != &toastLbl && c != &busyLbl && c != &tooltips) page.addChildComponent (c);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &tabBands, &tabAuto, &tabEasy, &tabIr, &tabRoom, &tabMic, &saveAsBtn, &rateBox,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tabIr, &tabRoom, &tabMic, &saveAsBtn, &rateBox,
                                                                         &othersBtn, &irPanel, &roomPanel, &micPanel })
         c->setVisible (false);
 
@@ -2575,11 +2581,16 @@ void MainComponent::toggleOpen (const char* id)
 
 void MainComponent::refreshPage()
 {
-    openAuto.setToggleState (isOpen ("ui:auto"), juce::dontSendNotification);
-    openEasy.setToggleState (isOpen ("ui:easy"), juce::dontSendNotification);
-    autoPanel.setVisible (isOpen ("ui:auto"));
-    easyPanel.setVisible (isOpen ("ui:easy"));
-    bands.setVisible (editing);
+    if (state.tab != "presets" && state.tab != "auto" && state.tab != "easy") state.tab = "bands";
+    for (auto [b, id] : { std::pair<juce::TextButton*, const char*> { &tabPresets, "presets" }, { &tabBands, "bands" }, { &tabAuto, "auto" }, { &tabEasy, "easy" } })
+    {
+        b->setVisible (true);
+        b->setToggleState (state.tab == id, juce::dontSendNotification);
+    }
+    presets.setVisible (state.tab == "presets");
+    autoPanel.setVisible (state.tab == "auto");
+    easyPanel.setVisible (state.tab == "easy");
+    bands.setVisible (state.tab == "bands");
     lockBtn.getProperties().set ("icon", editing ? "unlock" : "lock");
     lockBtn.setToggleState (editing, juce::dontSendNotification);
     // travado, o dedo no gráfico rola a página em vez de arrastar uma banda
@@ -2645,7 +2656,20 @@ void MainComponent::layoutPage()
     row.removeFromRight (8);
     preSlider.setBounds (row);
 
-    if (editing)
+    row = take (38, 14);
+    {
+        const int gap = 6, bw = (w - gap * 2) / 3;
+        for (auto* b : { &saveBtn, &importBtn, &exportBtn }) { b->setBounds (row.removeFromLeft (bw)); row.removeFromLeft (gap); }
+    }
+
+    row = take (34, 10);
+    {
+        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy };
+        const int gap = 4, tw = (row.getWidth() - gap * (shown.size() - 1)) / shown.size();
+        for (auto* t : shown) { t->getProperties().set ("fontSize", 12.5f); t->setBounds (row.removeFromLeft (tw)); row.removeFromLeft (gap); }
+    }
+
+    if (state.tab == "bands")
     {
         if (waveletLbl.isVisible())
         {
@@ -2656,19 +2680,13 @@ void MainComponent::layoutPage()
         bands.setBounds (take (BandList::headH + BandList::rowH * (int) state.work.bands.size() + 38, 12));
     }
 
-    row = take (38, 14);
+    if (state.tab == "presets")
     {
-        const int gap = 6, bw = (w - gap * 2) / 3;
-        for (auto* b : { &saveBtn, &importBtn, &exportBtn }) { b->setBounds (row.removeFromLeft (bw)); row.removeFromLeft (gap); }
+        presets.setBounds (x, y, w, juce::jmax (1, presets.getHeight()));   // a largura define a altura do conteúdo
+        presets.setBounds (take (presets.contentHeight(), 12));
     }
-
-    presets.setBounds (x, y, w, juce::jmax (1, presets.getHeight()));   // a largura define a altura do conteúdo
-    presets.setBounds (take (presets.contentHeight(), 12));
-
-    openAuto.setBounds (take (38, 10));
-    if (autoPanel.isVisible()) autoPanel.setBounds (take (228, 12));
-    openEasy.setBounds (take (38, 10));
-    if (easyPanel.isVisible()) easyPanel.setBounds (take (246, 12));
+    if (state.tab == "auto") autoPanel.setBounds (take (228, 12));
+    if (state.tab == "easy") easyPanel.setBounds (take (246, 12));
 
     page.setSize (screen.getWidth(), y + 10);
     page.repaint();
