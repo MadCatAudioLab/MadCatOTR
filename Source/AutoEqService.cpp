@@ -53,7 +53,9 @@ AqConstraints AqConstraints::fromVar (const juce::var& v, const AqConstraints& d
     c.pk = true;
     c.lsq = (bool) v.getProperty ("lsq", d.lsq);
     c.hsq = (bool) v.getProperty ("hsq", d.hsq);
-    c.bands = juce::jlimit (1, 20, (int) numOr (v["n"], d.bands));
+    c.bands = juce::jlimit (0, maxLimit, (int) numOr (v["n"], d.bands));
+    // até a 0.7.0 o padrão dos presets era o da DAC do MadCatEQ (5 bandas, Q até 2): quem não mexeu passa ao novo
+    if (c.bands == 5 && c.f0 == 20 && c.f1 == 15000 && c.g0 == -12 && c.g1 == 12 && c.q0 == 0.5 && c.q1 == 2 && c.lsq && c.hsq) return d;
     return c;
 }
 
@@ -107,6 +109,35 @@ juce::String FrData::hash() const
         juce::String::toHexString (m.getData(), (int) m.getDataSize(), 0), std::numeric_limits<int>::max()));
 }
 
+// Auto EQ com limite de bandas, ou sem (limit = 0): repete sobre o que sobrou enquanto o erro cair.
+static std::vector<squig::Filter> fitFilters (const squig::Curve& fr, const squig::Curve& tg, int limit, const squig::Config& cfg,
+                                              const std::function<bool()>& cancelled = {})
+{
+    if (limit > 0) return squig::autoeq (fr, tg, limit, cfg);
+    auto error = [&] (const squig::Curve& c)
+    {
+        double e = 0; int n = 0;
+        for (size_t i = 0; i < c.size() && i < tg.size(); ++i)
+            if (c[i].first >= cfg.autoEQRange[0] && c[i].first <= cfg.autoEQRange[1]) { const double d = c[i].second - tg[i].second; e += d * d; ++n; }
+        return std::sqrt (e / juce::jmax (1, n));
+    };
+    std::vector<squig::Filter> out;
+    auto cur = fr;
+    double last = error (cur);
+    for (int pass = 0; pass < 8; ++pass)
+    {
+        if (cancelled && cancelled()) return {};
+        const auto fl = squig::autoeq (cur, tg, 12, cfg);
+        const auto next = squig::apply (cur, fl);
+        const double e = error (next);
+        if (fl.empty() || e > last - 0.02) break;
+        out.insert (out.end(), fl.begin(), fl.end());
+        cur = next;
+        last = e;
+    }
+    return out;
+}
+
 std::vector<eq::Band> toBands (const std::vector<squig::Filter>& fl)
 {
     std::vector<eq::Band> out;
@@ -143,12 +174,13 @@ PresetCalculator::PresetCalculator()
 PresetCalculator::~PresetCalculator()
 {
     stop();
+    rushPool.removeAllJobs (true, 10000);
     pool.removeAllJobs (true, 10000);
 }
 
 juce::String PresetCalculator::makeSignature (const FrData& fr, const AqConstraints& c, const NvOverride& nvo)
 {
-    return fr.hash() + "|" + c.signature() + "|" + nvo.signature() + "|v1";
+    return fr.hash() + "|" + c.signature() + "|" + nvo.signature() + "|v2";
 }
 
 void PresetCalculator::stop()
@@ -158,45 +190,63 @@ void PresetCalculator::stop()
     busy = false;
 }
 
-void PresetCalculator::start (const FrData& fr, const AqConstraints& c, const NvOverride& nvo)
+void PresetCalculator::start (const FrData& f, const AqConstraints& c, const NvOverride& nvo)
 {
     stop();
     results.clear();
-    signature = makeSignature (fr, c, nvo);
+    signature = makeSignature (f, c, nvo);
     doneCount = 0;
     totalCount = (int) targets::all().size();
-    if (fr.empty()) return;
+    {
+        const juce::ScopedLock sl (lock);
+        taken.clear();
+        pending.clear();
+        fr = f; cons = c; nv = nvo;
+    }
+    if (f.empty()) return;
 
     busy = true;
     const int gen = generation.load();
-    const auto cfg = c.toConfig();
-    const int n = c.bands;
-
     for (auto& t : targets::all())
-    {
-        const auto* tp = &t;
-        const auto frGrid = fr.grid;
-        pool.addJob ([this, gen, tp, frGrid, cfg, n, nvo]
-        {
-            if (generation.load() != gen) return;
-            const auto nv = nvo.apply (targets::nvForGroup (tp->group)).n;
-            const auto frC = curveWithOffset (frGrid, nv);
-            const auto tgC = curveWithOffset (tp->v, nv);
-            const auto fl = squig::autoeq (frC, tgC, n, cfg);
-            if (generation.load() != gen) return;
+        pool.addJob ([this, gen, tp = &t] { compute (*tp, gen); });
+}
 
-            eq::Preset p;
-            p.name = tp->name.toStdString();
-            p.bands = toBands (fl);
-            p.preamp = fl.empty() ? 0.0 : std::round (squig::calcPreamp (frC, squig::apply (frC, fl)) * 10.0) / 10.0;
-            {
-                const juce::ScopedLock sl (lock);
-                pending.emplace_back (tp->id(), p);
-            }
-            if (++doneCount >= totalCount) busy = false;
-            triggerAsyncUpdate();
-        });
+void PresetCalculator::rush (const juce::String& targetId)
+{
+    if (! busy) return;
+    const int gen = generation.load();
+    for (auto& t : targets::all())
+        if (t.id() == targetId) { rushPool.addJob ([this, gen, tp = &t] { compute (*tp, gen); }); return; }
+}
+
+void PresetCalculator::compute (const targets::Target& t, int gen)
+{
+    auto old = [this, gen] { return generation.load() != gen; };
+    std::vector<double> grid;
+    squig::Config cfg;
+    squig::Normalize n;
+    int limit = 0;
+    {
+        const juce::ScopedLock sl (lock);
+        if (old() || ! taken.insert (t.id()).second) return;   // outro já pegou este
+        grid = fr.grid; cfg = cons.toConfig(); limit = cons.bands;
+        n = nv.apply (targets::nvForGroup (t.group)).n;
     }
+    const auto frC = curveWithOffset (grid, n);
+    const auto tgC = curveWithOffset (t.v, n);
+    const auto fl = fitFilters (frC, tgC, limit, cfg, old);
+
+    eq::Preset p;
+    p.name = t.name.toStdString();
+    p.bands = toBands (fl);
+    p.preamp = fl.empty() ? 0.0 : std::round (squig::calcPreamp (frC, squig::apply (frC, fl)) * 10.0) / 10.0;
+    {
+        const juce::ScopedLock sl (lock);
+        if (old()) return;
+        pending.emplace_back (t.id(), p);
+        if (++doneCount >= totalCount) busy = false;
+    }
+    triggerAsyncUpdate();
 }
 
 void PresetCalculator::handleAsyncUpdate()
@@ -225,7 +275,7 @@ eq::Preset manual (const FrData& fr, const std::vector<double>& tg, const juce::
     const auto nv = nvo.apply (targets::nvDefault()).n;
     const auto frC = curveWithOffset (fr.grid, nv);
     const auto tgC = curveWithOffset (tg, nv);
-    const auto fl = squig::autoeq (frC, tgC, c.bands, c.toConfig());
+    const auto fl = fitFilters (frC, tgC, c.bands, c.toConfig());
     if (fl.empty()) { error = u8 ("O Auto EQ não encontrou o que corrigir dentro das restrições."); return p; }
 
     p.name = (targetName + " AutoEQ").toStdString();

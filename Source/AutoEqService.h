@@ -3,6 +3,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <set>
 #include "EqCore.h"
 #include "Squig.h"
 #include "Targets.h"
@@ -10,17 +11,18 @@
 
 struct AqConstraints
 {
-    double f0 = 20, f1 = 15000, g0 = -12, g1 = 12, q0 = 0.5, q1 = 2;
+    double f0 = 20, f1 = 15000, g0 = -12, g1 = 12, q0 = 0.5, q1 = 5;
     bool pk = true, lsq = true, hsq = true;
-    int bands = 5;
+    int bands = 0;   // limite de bandas; 0 = sem limite (quantas forem precisas para chegar ao target)
+    static constexpr int maxLimit = 100;
 
     squig::Config toConfig() const;
     juce::String signature() const;
     juce::var toVar() const;
     static AqConstraints fromVar (const juce::var&, const AqConstraints& def);
     static AqConstraints presetsDefault() { return {}; }                                   // "MadCat (presets)"
-    static AqConstraints squigDefault() { AqConstraints c; c.f0 = 20; c.f1 = 20000; c.g0 = -40; c.g1 = 40; c.q0 = 0.1; c.q1 = 10; c.lsq = c.hsq = true; c.bands = 10; return c; }   // "Default"
-    static AqConstraints autoEqDefault() { AqConstraints c; c.f1 = 15000; c.bands = 10; return c; }   // "Auto EQ"
+    static AqConstraints squigDefault() { AqConstraints c; c.f0 = 20; c.f1 = 20000; c.g0 = -40; c.g1 = 40; c.q0 = 0.1; c.q1 = 10; c.lsq = c.hsq = true; return c; }   // "Default"
+    static AqConstraints autoEqDefault() { AqConstraints c; c.f1 = 15000; c.q1 = 2; return c; }   // "Auto EQ"
 };
 
 // Normalização escolhida pelo usuário: campos vazios (NaN) = cada preset usa a do squiglink dele.
@@ -62,6 +64,8 @@ public:
     // Recalcula os presets de todos os targets para esta FR (cancela o cálculo anterior).
     void start (const FrData& fr, const AqConstraints& c, const NvOverride& nvo);
     void stop();
+    // Calcula já este target, na frente dos outros (a pessoa tocou nele antes de ficar pronto).
+    void rush (const juce::String& targetId);
     bool running() const { return busy.load(); }
     int done() const { return doneCount.load(); }
     int total() const { return totalCount; }
@@ -76,7 +80,14 @@ public:
 private:
     void handleAsyncUpdate() override;
 
+    void compute (const targets::Target& t, int gen);
+    FrData fr;
+    AqConstraints cons;
+    NvOverride nv;
+    std::set<juce::String> taken;   // já calculado ou em cálculo (com lock)
+
     juce::ThreadPool pool;
+    juce::ThreadPool rushPool { juce::ThreadPoolOptions{}.withThreadName ("AutoEQ já").withNumberOfThreads (1) };
     std::atomic<int> generation { 0 }, doneCount { 0 };
     std::atomic<bool> busy { false };
     int totalCount = 0;

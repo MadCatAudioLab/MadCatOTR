@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: rnnoise
-          key: rnnoise-v1.22-0b8c03b3-mono-2-static
+          key: rnnoise-v1.22-0b8c03b3-stereo-1-static
 
       - name: Compilar (MSVC, x64)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -103,12 +103,12 @@ jobs:
           # Redistributable (ou com um antigo), e a supressão simplesmente não acontece, sem aviso.
           cmake -S ns-src -B ns-build -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DBUILD_FOR_RELEASE=ON -DBUILD_TESTS=OFF -DBUILD_VST_PLUGIN=ON `
             -DBUILD_VST3_PLUGIN=OFF -DBUILD_LV2_PLUGIN=OFF -DBUILD_LADSPA_PLUGIN=OFF -DBUILD_AU_PLUGIN=OFF -DBUILD_AUV3_PLUGIN=OFF
-          cmake --build ns-build --config Release --target rnnoise_juce_plugin_mono_VST --parallel
+          cmake --build ns-build --config Release --target rnnoise_juce_plugin_stereo_VST --parallel
           New-Item -ItemType Directory -Force rnnoise | Out-Null
-          $dll = Get-ChildItem -Recurse ns-build -Filter rnnoise_mono.dll | Select-Object -First 1
-          if (-not $dll) { throw "rnnoise_mono.dll não foi gerado" }
-          if (Select-String -Path $dll.FullName -Pattern 'MSVCP140|VCRUNTIME140' -Encoding ascii -Quiet) { throw "rnnoise_mono.dll ainda depende do Visual C++ Redistributable" }
-          Copy-Item $dll.FullName rnnoise\rnnoise_mono.dll
+          $dll = Get-ChildItem -Recurse ns-build -Filter rnnoise_stereo.dll | Select-Object -First 1
+          if (-not $dll) { throw "rnnoise_stereo.dll não foi gerado" }
+          if (Select-String -Path $dll.FullName -Pattern 'MSVCP140|VCRUNTIME140' -Encoding ascii -Quiet) { throw "rnnoise_stereo.dll ainda depende do Visual C++ Redistributable" }
+          Copy-Item $dll.FullName rnnoise\rnnoise_stereo.dll
           Copy-Item ns-src\LICENSE rnnoise\LICENSE-noise-suppression-for-voice.txt
           "noise-suppression-for-voice $env:NS_TAG ($env:NS_SHA): https://github.com/werman/noise-suppression-for-voice" | Out-File rnnoise\SOURCE.txt -Encoding utf8
           Get-ChildItem rnnoise
@@ -162,7 +162,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $z = "build\portatil"
           New-Item -ItemType Directory -Force "$z\licenses" | Out-Null
-          Copy-Item build\MadCatOTR_artefacts\Release\MadCatOTR.exe, build\rnnoise\rnnoise_mono.dll $z
+          Copy-Item build\MadCatOTR_artefacts\Release\MadCatOTR.exe, build\rnnoise\rnnoise_stereo.dll $z
           Copy-Item build\rnnoise\LICENSE-noise-suppression-for-voice.txt, build\rnnoise\SOURCE.txt "$z\licenses"
           Rename-Item "$z\licenses\SOURCE.txt" "SOURCE-noise-suppression-for-voice.txt"
           Compress-Archive -Path "$z\*" -DestinationPath "dist\MadCatOTR-${{ steps.ver.outputs.version }}-portatil.zip"

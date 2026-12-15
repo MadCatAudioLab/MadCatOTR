@@ -29,7 +29,9 @@ public:
 
     ApoBridge();
 
-    Status refresh();
+    // probe = cria um arquivo de teste para conferir a escrita. Na conferência periódica não: qualquer arquivo
+    // criado ali faz o APO recarregar tudo (e reiniciar a supressão de ruído do microfone).
+    Status refresh (bool probe = true);
     const Status& status() const { return st; }
 
     // Grava o EQ (texto do APO). Escrita atômica: o APO nunca lê um arquivo pela metade.

@@ -40,7 +40,7 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | `Source/Theme.*` | Colors (light/dark), fonts, icons and control drawing. |
 | `Resources/` | Cat (background), icon, targets, rooms (`Resources/rooms`, made by `tools/prepare_rooms.py`). Files here are embedded in the `.exe` via `juce_add_binary_data` in `CMakeLists.txt`. |
 | `Tests/` | Core tests and checks against APO and against MadCatEQ. |
-| `installer/MadCatOTR.iss` | Installer (Inno Setup). Ships `rnnoise_mono.dll`, which the CI `rnnoise` job builds from noise-suppression-for-voice v1.22 (commit checked). |
+| `installer/MadCatOTR.iss` | Installer (Inno Setup). Ships `rnnoise_stereo.dll`, which the CI `rnnoise` job builds from noise-suppression-for-voice v1.22 (commit checked). |
 | `.github/workflows/build.yml` | Automatic Windows build, installer, `.zip` and Release. |
 
 ## Where to change

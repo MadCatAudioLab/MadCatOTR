@@ -39,6 +39,14 @@ void OptField::setOpt (double v)
     setText (std::isnan (v) ? juce::String() : juce::String (v, std::abs (v - std::round (v)) < 1e-9 ? 0 : 1), false);
 }
 
+void OptField::makeBandLimit()
+{
+    setInputRestrictions (3, "0123456789");
+    setTextToShowWhenEmpty (u8 ("sem limite"), juce::Colours::grey);
+}
+
+int OptField::getLimit() const { return juce::jlimit (0, AqConstraints::maxLimit, getText().getIntValue()); }
+
 double OptField::getOpt() const
 {
     const auto t = getText().trim().replaceCharacter (',', '.');
@@ -204,22 +212,24 @@ AutoEqPanel::AutoEqPanel()
     mLs.onClick = mHs.onClick = [this] { markCustom(); };
     pLs.onClick = pHs.onClick = [this] { if (onChanged) onChanged(); };
 
-    setupNum (mN, 1, 20, 1); setupNum (pN, 1, 20, 1);
+    for (auto* f : { &mN, &pN }) { f->makeBandLimit(); addAndMakeVisible (f); }
+    mN.onCommit = [this] { if (mN.getLimit() != mLast) { mLast = mN.getLimit(); markCustom(); } };
+    pN.onCommit = [this] { if (onChanged) onChanged(); };
     for (auto* f : { &mF0, &mF1, &pF0, &pF1 }) setupNum (*f, 20, 20000, 10);
     for (auto* f : { &mG0, &mG1, &pG0, &pG1 }) setupNum (*f, -40, 40, 0.5);
     for (auto* f : { &mQ0, &mQ1, &pQ0, &pQ1 }) setupNum (*f, 0.1, 10, 0.1);
-    for (auto* f : { &mN, &mF0, &mF1, &mG0, &mG1, &mQ0, &mQ1 })
+    for (auto* f : { &mF0, &mF1, &mG0, &mG1, &mQ0, &mQ1 })
     {
         f->onCommit = [this] (double) { markCustom(); };
         addAndMakeVisible (f);
     }
-    for (auto* f : { &pN, &pF0, &pF1, &pG0, &pG1, &pQ0, &pQ1 })
+    for (auto* f : { &pF0, &pF1, &pG0, &pG1, &pQ0, &pQ1 })
     {
         f->onCommit = [this] (double) { if (onChanged) onChanged(); };
         addAndMakeVisible (f);
     }
-    pN.setTooltip (u8 ("Quantas bandas cada preset de target usa (até 20)."));
-    mN.setTooltip (u8 ("Quantas bandas o Auto EQ gera (até 20)."));
+    pN.setTooltip (u8 ("Vazio = quantas bandas forem precisas para chegar ao target. Ponha um número só se quiser limitar."));
+    mN.setTooltip (pN.getTooltip());
 
     run.getProperties().set ("primary", true);
     run.getProperties().set ("bold", true);
@@ -251,8 +261,8 @@ AutoEqPanel::AutoEqPanel()
     status.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (status);
 
-    for (auto t : { "Target", "Restrições", "Bandas", "LSQ", "HSQ", "Freq (Hz)", "Ganho (dB)", "Q",
-                    "Freq (Hz)", "Ganho (dB)", "Q", "Bandas", "LSQ", "HSQ", "Normalizar", "dB", "Hz", "Suav.", "Eixo Y" })
+    for (auto t : { "Target", "Restrições", "Limitar quantidade de bandas", "LSQ", "HSQ", "Freq (Hz)", "Ganho (dB)", "Q",
+                    "Freq (Hz)", "Ganho (dB)", "Q", "Limitar quantidade de bandas", "LSQ", "HSQ", "Normalizar", "dB", "Hz", "Suav.", "Eixo Y" })
         addAndMakeVisible (caps.add (new Caption (u8 (t))));
 }
 
@@ -269,7 +279,8 @@ void AutoEqPanel::setManual (const AqConstraints& c, const juce::String& m)
     mode = m;
     NumberField* f[6] = { &mF0, &mF1, &mG0, &mG1, &mQ0, &mQ1 };
     fillFields (f, c);
-    mN.setValue (c.bands, 0);
+    mN.setLimit (c.bands);
+    mLast = c.bands;
     mLs.setToggleState (c.lsq, juce::dontSendNotification);
     mHs.setToggleState (c.hsq, juce::dontSendNotification);
     constraints.setSelectedId (m == "def" ? 1 : m == "auto" ? 2 : m == "mc" ? 3 : 4, juce::dontSendNotification);
@@ -280,7 +291,7 @@ void AutoEqPanel::setPresetsConstraints (const AqConstraints& c)
 {
     NumberField* f[6] = { &pF0, &pF1, &pG0, &pG1, &pQ0, &pQ1 };
     fillFields (f, c);
-    pN.setValue (c.bands, 0);
+    pN.setLimit (c.bands);
     pLs.setToggleState (c.lsq, juce::dontSendNotification);
     pHs.setToggleState (c.hsq, juce::dontSendNotification);
 }
@@ -323,7 +334,7 @@ AqConstraints AutoEqPanel::manual() const
     c.g0 = mG0.getText().getDoubleValue(); c.g1 = mG1.getText().getDoubleValue();
     c.q0 = mQ0.getText().getDoubleValue(); c.q1 = mQ1.getText().getDoubleValue();
     c.lsq = mLs.getToggleState(); c.hsq = mHs.getToggleState();
-    c.bands = juce::jlimit (1, 20, mN.getText().getIntValue());
+    c.bands = mN.getLimit();
     return AqConstraints::fromVar (c.toVar(), AqConstraints::squigDefault());
 }
 
@@ -334,7 +345,7 @@ AqConstraints AutoEqPanel::presetsConstraints() const
     c.g0 = pG0.getText().getDoubleValue(); c.g1 = pG1.getText().getDoubleValue();
     c.q0 = pQ0.getText().getDoubleValue(); c.q1 = pQ1.getText().getDoubleValue();
     c.lsq = pLs.getToggleState(); c.hsq = pHs.getToggleState();
-    c.bands = juce::jlimit (1, 20, pN.getText().getIntValue());
+    c.bands = pN.getLimit();
     return AqConstraints::fromVar (c.toVar(), AqConstraints::presetsDefault());
 }
 
@@ -379,6 +390,7 @@ void AutoEqPanel::resized()
     const int rowH = 28, gap = 6, capH = 14;
     int c = 0;
     auto nextCap = [&] { return caps[c++]; };
+    auto nextSwitchCap = [&] (int i, juce::Rectangle<int>& title) { caps[i]->setBounds (title.removeFromRight (30)); };   // LSQ/HSQ ao lado do título
 
     // ---- esquerda
     {
@@ -400,16 +412,16 @@ void AutoEqPanel::resized()
         row = a.removeFromTop (capH);
         const int w4 = row.getWidth() / 4;
         nextCap()->setBounds (row.removeFromLeft (w4 * 2));   // Restrições
-        nextCap()->setBounds (row.removeFromLeft (w4 * 2 / 3)); // Bandas
-        nextCap()->setBounds (row.removeFromLeft (w4 * 2 / 3)); // LSQ
-        nextCap()->setBounds (row);                              // HSQ
+        nextCap()->setBounds (row);                            // Limitar quantidade de bandas
+        auto title = leftArea.reduced (12, 8).removeFromTop (20);
+        mHs.setBounds (title.removeFromRight (36)); nextSwitchCap (c + 1, title);
+        title.removeFromRight (8);
+        mLs.setBounds (title.removeFromRight (36)); nextSwitchCap (c, title);
+        c += 2;
         row = a.removeFromTop (rowH);
         constraints.setBounds (row.removeFromLeft (w4 * 2 - 8));
         row.removeFromLeft (8);
-        mN.setBounds (row.removeFromLeft (w4 * 2 / 3 - 8));
-        row.removeFromLeft (8);
-        mLs.setBounds (row.removeFromLeft (w4 * 2 / 3));
-        mHs.setBounds (row.removeFromLeft (w4 * 2 / 3));
+        mN.setBounds (row);
         a.removeFromTop (gap);
 
         row = a.removeFromTop (capH);
@@ -453,26 +465,25 @@ void AutoEqPanel::resized()
         pair (pQ0, pQ1, row);
         a.removeFromTop (gap);
 
+        {
+            auto title = rightArea.reduced (12, 8).removeFromTop (20);
+            pHs.setBounds (title.removeFromRight (36)); nextSwitchCap (c + 2, title);
+            title.removeFromRight (8);
+            pLs.setBounds (title.removeFromRight (36)); nextSwitchCap (c + 1, title);
+        }
+        const int half = (a.getWidth() - 8) / 2, segW = 84, fw = (a.getWidth() - segW - 4 * 6) / 4;
+        row = a.removeFromTop (rowH);   // Limitar quantidade de bandas, numa linha só
+        caps[c]->setBounds (row.removeFromLeft (half)); row.removeFromLeft (8);
+        pN.setBounds (row);
+        c += 3;
+        a.removeFromTop (gap);
+
         row = a.removeFromTop (capH);
-        const int w = row.getWidth() / 8;
-        nextCap()->setBounds (row.removeFromLeft (w));       // Bandas
-        nextCap()->setBounds (row.removeFromLeft (w));       // LSQ
-        nextCap()->setBounds (row.removeFromLeft (w));       // HSQ
-        nextCap()->setBounds (row.removeFromLeft (w * 2 - 4)); // Normalizar
-        row.removeFromLeft (4);
-        nextCap()->setBounds (row.removeFromLeft (w * 3 / 4)); // dB
-        nextCap()->setBounds (row.removeFromLeft (w * 3 / 4)); // Hz
-        nextCap()->setBounds (row.removeFromLeft (w * 3 / 4)); // Smooth
-        nextCap()->setBounds (row);                            // Eixo Y
+        nextCap()->setBounds (row.removeFromLeft (segW)); row.removeFromLeft (6);   // Normalizar
+        for (int i = 0; i < 4; ++i) { nextCap()->setBounds (row.removeFromLeft (fw)); row.removeFromLeft (6); }   // dB, Hz, Suav., Eixo Y
         row = a.removeFromTop (rowH);
-        pN.setBounds (row.removeFromLeft (w - 6)); row.removeFromLeft (6);
-        pLs.setBounds (row.removeFromLeft (w));
-        pHs.setBounds (row.removeFromLeft (w));
-        nvMode.setBounds (row.removeFromLeft (w * 2 - 4)); row.removeFromLeft (4);
-        nvDb.setBounds (row.removeFromLeft (w * 3 / 4).reduced (2, 0));
-        nvHz.setBounds (row.removeFromLeft (w * 3 / 4).reduced (2, 0));
-        nvSm.setBounds (row.removeFromLeft (w * 3 / 4).reduced (2, 0));
-        nvY.setBounds (row.reduced (2, 0));
+        nvMode.setBounds (row.removeFromLeft (segW)); row.removeFromLeft (6);
+        for (auto* f : { &nvDb, &nvHz, &nvSm, &nvY }) { f->setBounds (row.removeFromLeft (fw)); row.removeFromLeft (6); }
         a.removeFromTop (gap + 4);
         row = a.removeFromTop (34);
         recalc.setBounds (row.removeFromLeft (180));
@@ -859,7 +870,7 @@ public:
 
     void parentSizeChanged() override { if (auto* p = getParentComponent()) setBounds (p->getLocalBounds()); }
     void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black.withAlpha (0.62f)); }
-    void resized() override { content->setBounds (getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 24, 420), 408)); }
+    void resized() override { content->setBounds (getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 24, 420), 444)); }
 
 private:
     std::unique_ptr<PresetParamsDialog> content;
@@ -868,14 +879,15 @@ private:
 PresetParamsDialog::PresetParamsDialog (const PresetParams& start, bool isMobile, const juce::String& phoneName, Done done)
     : initial (start), mobile (isMobile), phone (phoneName), onDone (std::move (done))
 {
-    for (auto t : { "Frequência (Hz)", "Ganho (dB)", "Q", "Bandas", "LSQ", "HSQ", "Mín.", "Máx.", "Normalizar", "dB", "Hz", "Suav.", "Eixo Y" })
+    for (auto t : { "Frequência (Hz)", "Ganho (dB)", "Q", "Limitar quantidade de bandas", "LSQ", "HSQ", "Mín.", "Máx.", "Normalizar", "dB", "Hz", "Suav.", "Eixo Y" })
         caps.add (new Caption (u8 (t)));
     for (int i = 0; i < (mobile ? caps.size() : 8); ++i) addAndMakeVisible (caps[i]);
-    setupNum (n, 1, 20, 1);
+    n.makeBandLimit();
     for (auto* f : { &f0, &f1 }) setupNum (*f, 20, 20000, 10);
     for (auto* f : { &g0, &g1 }) setupNum (*f, -40, 40, 0.5);
     for (auto* f : { &q0, &q1 }) setupNum (*f, 0.1, 10, 0.1);
-    for (auto* f : { &f0, &f1, &g0, &g1, &q0, &q1, &n }) addAndMakeVisible (f);
+    for (auto* f : { &f0, &f1, &g0, &g1, &q0, &q1 }) addAndMakeVisible (f);
+    addAndMakeVisible (n);
     for (auto* s : { &ls, &hs }) addAndMakeVisible (s);
     if (mobile)
         for (juce::Component* c : std::initializer_list<juce::Component*> { &nvMode, &nvDb, &nvHz, &nvSm, &nvY }) addAndMakeVisible (c);
@@ -912,7 +924,7 @@ void PresetParamsDialog::fill (const PresetParams& p)
     f0.setValue (c.f0, 0); f1.setValue (c.f1, 0);
     g0.setValue (c.g0, 1); g1.setValue (c.g1, 1);
     q0.setValue (c.q0, 2); q1.setValue (c.q1, 2);
-    n.setValue (c.bands, 0);
+    n.setLimit (c.bands);
     ls.setToggleState (c.lsq, juce::dontSendNotification);
     hs.setToggleState (c.hsq, juce::dontSendNotification);
     nvMode.setIndex (p.nv.mode == 1 ? 1 : 0);
@@ -930,7 +942,7 @@ void PresetParamsDialog::finish (bool accepted)
         c.g0 = g0.getText().getDoubleValue(); c.g1 = g1.getText().getDoubleValue();
         c.q0 = q0.getText().getDoubleValue(); c.q1 = q1.getText().getDoubleValue();
         c.lsq = ls.getToggleState(); c.hsq = hs.getToggleState();
-        c.bands = juce::jlimit (1, 20, n.getText().getIntValue());
+        c.bands = n.getLimit();
         if (std::abs (c.f0 - c.f1) < 1e-9 || std::abs (c.q0 - c.q1) < 1e-9) return;   // mín. = máx.: não aceita
         r = PresetParams { AqConstraints::fromVar (c.toVar(), AqConstraints::presetsDefault()),
                            mobile ? nvFrom (nvMode, nvDb, nvHz, nvSm, nvY) : initial.nv };
@@ -981,9 +993,10 @@ void PresetParamsDialog::resizedMobile()
     row (caps[2], q0, q1);
 
     auto r = a.removeFromTop (rowH);
-    caps[3]->setBounds (r.removeFromLeft (46)); n.setBounds (r.removeFromLeft (50));
+    caps[3]->setBounds (r.removeFromLeft (r.getWidth() - colW)); n.setBounds (r);
+    a.removeFromTop (6);
+    r = a.removeFromTop (28);
     auto l = r.removeFromLeft (r.getWidth() / 2);
-    l.removeFromLeft (16); r.removeFromLeft (16);
     caps[4]->setBounds (l.removeFromLeft (28)); ls.setBounds (l.removeFromLeft (46));
     caps[5]->setBounds (r.removeFromLeft (28)); hs.setBounds (r.removeFromLeft (46));
     a.removeFromTop (6);
@@ -1031,8 +1044,8 @@ void PresetParamsDialog::resized()
     row (caps[1], g0, g1);
     row (caps[2], q0, q1);
     auto r = a.removeFromTop (rowH);
-    caps[3]->setBounds (r.removeFromLeft (capW));
-    n.setBounds (r.removeFromLeft (60)); r.removeFromLeft (20);
+    caps[3]->setBounds (r.removeFromLeft (164));
+    n.setBounds (r.removeFromLeft (76)); r.removeFromLeft (14);
     caps[4]->setBounds (r.removeFromLeft (36)); ls.setBounds (r.removeFromLeft (48)); r.removeFromLeft (10);
     caps[5]->setBounds (r.removeFromLeft (36)); hs.setBounds (r.removeFromLeft (48));
     a.removeFromTop (8);

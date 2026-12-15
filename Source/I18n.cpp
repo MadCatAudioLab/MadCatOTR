@@ -216,7 +216,6 @@ namespace
         { "Baixar curva", "Download curve" },
         { "Banda ", "Band " },
         { "Bandas", "Bands" },
-        { "Calculando o Auto EQ deste target…", "Calculating the Auto EQ for this target…" },
         { "Calculando: ", "Calculating: " },
         { "Cancelar", "Cancel" },
         { "Carregar FR do fone", "Load headphone FR" },
@@ -330,8 +329,6 @@ namespace
         { "Presets dos targets", "Target presets" },
         { "Pronto.", "Done." },
         { "Pronto: só o MadCatOTR está ativo no APO.", "Done: only MadCatOTR is active in APO." },
-        { "Quantas bandas cada preset de target usa (até 20).", "How many bands each target preset uses (up to 20)." },
-        { "Quantas bandas o Auto EQ gera (até 20).", "How many bands Auto EQ generates (up to 20)." },
         { "Recalcula os presets de todos os targets com as restrições e a normalização acima.", "Recalculates every target preset with the constraints and normalization above." },
         { "Recalcular presets", "Recalculate presets" },
         { "Remover", "Remove" },
@@ -461,6 +458,12 @@ namespace
         { "Calculando os presets: ", "Calculating presets: " },
         { "Salva em Custom o que está no gráfico, já com nome.\nCom um Custom selecionado, atualiza esse Custom.", "Saves what is on the graph to Custom, already named.\nWith a Custom selected, updates that Custom." },
         { "Salvo em Custom: ", "Saved to Custom: " },
+        { "Limitar quantidade de bandas", "Limit number of bands" },
+        { "sem limite", "no limit" },
+        { "Vazio = quantas bandas forem precisas para chegar ao target. Ponha um número só se quiser limitar.", "Empty = as many bands as needed to reach the target. Enter a number only if you want a limit." },
+        { "Ainda calculando. Clique para calcular este agora.", "Still calculating. Click to calculate this one now." },
+        { "até ", "up to " },
+        { "sem limite de bandas, ", "no band limit, " },
         { "Idioma: English", "Language: Português" }
         };
         return d;

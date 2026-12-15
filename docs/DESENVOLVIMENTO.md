@@ -40,7 +40,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | `Source/Theme.*` | Cores (claro/escuro), fontes, ícones e desenho dos controles. |
 | `Resources/` | Gato (fundo), ícone, targets, salas (`Resources/rooms`, geradas por `tools/prepare_rooms.py`). Arquivos aqui entram no `.exe` via `juce_add_binary_data` no `CMakeLists.txt`. |
 | `Tests/` | Testes do núcleo e conferências contra o APO e contra o MadCatEQ. |
-| `installer/MadCatOTR.iss` | Instalador (Inno Setup). Leva o `rnnoise_mono.dll`, que o job `rnnoise` do CI compila do noise-suppression-for-voice v1.22 (commit conferido). |
+| `installer/MadCatOTR.iss` | Instalador (Inno Setup). Leva o `rnnoise_stereo.dll`, que o job `rnnoise` do CI compila do noise-suppression-for-voice v1.22 (commit conferido). |
 | `.github/workflows/build.yml` | Build automático no Windows, instalador, `.zip` e Release. |
 
 ## Onde mexer

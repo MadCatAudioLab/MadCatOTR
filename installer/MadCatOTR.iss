@@ -64,12 +64,16 @@ en.ApoInfo=MadCatOTR uses Equalizer APO to process audio, and it is not installe
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
 
+[InstallDelete]
+; até a 0.7.0 ia a versão mono, que só tratava um canal do microfone
+Type: files; Name: "{app}\rnnoise_mono.dll"
+
 [Files]
 Source: "{#BuildDir}\MadCatOTR.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; supressão de ruído do microfone: RNNoise suppression for voice (werman, GPL v3), carregado pelo Equalizer APO
 ; o APO (audiodg) mantém a DLL aberta enquanto o microfone está em uso: mesma versão = não copia; versão nova
 ; ocupada = troca no próximo reinício, sem travar a instalação
-Source: "{#RnnoiseDir}\rnnoise_mono.dll"; DestDir: "{app}"; Flags: restartreplace uninsrestartdelete
+Source: "{#RnnoiseDir}\rnnoise_stereo.dll"; DestDir: "{app}"; Flags: restartreplace uninsrestartdelete
 Source: "{#RnnoiseDir}\LICENSE-noise-suppression-for-voice.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#RnnoiseDir}\SOURCE.txt"; DestDir: "{app}\licenses"; DestName: "SOURCE-noise-suppression-for-voice.txt"; Flags: ignoreversion
 Source: "third_party\EqualizerAPO-License.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion

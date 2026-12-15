@@ -79,7 +79,7 @@ bool ApoBridge::isOurInclude (const juce::String& t)
     return rest.equalsIgnoreCase (ourFileName);
 }
 
-ApoBridge::Status ApoBridge::refresh()
+ApoBridge::Status ApoBridge::refresh (bool probe)
 {
     Status s;
     s.configDir = findConfigDir();
@@ -100,9 +100,13 @@ ApoBridge::Status ApoBridge::refresh()
    #endif
 
     // teste real de escrita (a permissão da pasta é o que importa)
-    auto probe = s.configDir.getNonexistentChildFile ("madcatotr-probe", ".tmp", false);
-    s.writable = probe.create().wasOk();
-    if (s.writable) probe.deleteFile();
+    if (probe || st.configDir != s.configDir)
+    {
+        auto f = s.configDir.getNonexistentChildFile ("madcatotr-probe", ".tmp", false);
+        s.writable = f.create().wasOk();
+        if (s.writable) f.deleteFile();
+    }
+    else s.writable = st.writable;
     // se a pasta aceita escrita mas o nosso arquivo já existe sem permissão, também conta
     if (s.writable && ourFile().existsAsFile() && ! ourFile().hasWriteAccess()) s.writable = false;
 
@@ -304,11 +308,12 @@ bool ApoBridge::launchDeviceSelectorNow()
    #endif
 }
 
+// Versão estéreo: a "mono" só escreve o canal 1, e o APO deixa passar o som original nos outros (microfone de 2 canais).
 juce::File ApoBridge::rnnoiseDll()
 {
     if (auto env = juce::SystemStats::getEnvironmentVariable ("MADCATOTR_RNNOISE_DLL", {}); env.isNotEmpty())
         return juce::File (env);
-    return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("rnnoise_mono.dll");
+    return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("rnnoise_stereo.dll");
 }
 
 // Estado do plugin no formato do JUCE (copyXmlToBinary): "VC2!", tamanho do texto, XML do

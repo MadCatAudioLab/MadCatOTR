@@ -395,6 +395,8 @@ MainComponent::MainComponent()
     addChildComponent (waveletDel);
 
     // Auto EQ
+    if (state.aqManualMode == "def") state.aqManual = AqConstraints::squigDefault();      // padrões sem limite de bandas
+    if (state.aqManualMode == "auto") state.aqManual = AqConstraints::autoEqDefault();
     autoPanel.setManual (state.aqManual, state.aqManualMode);
     autoPanel.setPresetsConstraints (state.aqPresets);
     autoPanel.setNv (state.nvo);
@@ -684,7 +686,18 @@ void MainComponent::toggleAnchor()
 void MainComponent::selectPreset (const juce::String& id)
 {
     const auto p = findPreset (id);
-    if (! p) return;
+    wantPreset.clear();
+    if (! p)
+    {
+        // target ainda não calculado: passa na frente e entra assim que ficar pronto
+        if (id.startsWith ("tg:") && calc.running())
+        {
+            wantPreset = id;
+            calc.rush (id);
+            toast (u8 ("Calculando: ") + id.fromLastOccurrenceOf (":", false, false));
+        }
+        return;
+    }
     easyCancel();
     state.selectedId = id;
     genName.clear();
@@ -719,14 +732,14 @@ void MainComponent::refreshPresetList()
         return x.open;
     };
 
-    const juce::String lockTip = hasFr ? u8 ("Calculando o Auto EQ deste target…") : u8 ("Carregue a FR do seu fone para calcular este preset.");
+    const juce::String lockTip = hasFr ? u8 ("Ainda calculando. Clique para calcular este agora.") : u8 ("Carregue a FR do seu fone para calcular este preset.");
     auto targetItems = [&] (const juce::String& g, int level)
     {
         for (auto& t : targets::all())
             if (t.group == g)
             {
                 const bool ready = calc.results.count (t.id()) > 0;
-                item (t.id(), t.name, level, ready, false, ready ? u8 ("Auto EQ da sua FR para o target ") + t.name + "." : lockTip);
+                item (t.id(), t.name, level, hasFr, false, ready ? u8 ("Auto EQ da sua FR para o target ") + t.name + "." : lockTip);
             }
     };
     auto countGroup = [&] (const juce::String& g)
@@ -946,6 +959,7 @@ void MainComponent::startPresetCalc (bool force)
 
 void MainComponent::onCalcProgress()
 {
+    if (wantPreset.isNotEmpty() && calc.results.count (wantPreset) > 0) selectPreset (juce::String (wantPreset));
     if (! calc.running())
     {
         state.tgCache = calc.results;
@@ -1374,7 +1388,7 @@ void MainComponent::finishFr (const std::vector<squig::Curve>& curves, const juc
 
     const auto& c = state.aqPresets;
     toast (u8 ("FR carregada: ") + name + (nFiles > 1 ? u8 (" (média de ") + juce::String (nFiles) + u8 (" arquivos)") : juce::String())
-           + u8 (". Calculando os presets (") + juce::String (c.bands) + u8 (" bandas, ") + juce::String (c.f0, 0) + u8 ("–")
+           + u8 (". Calculando os presets (") + (c.bands > 0 ? u8 ("até ") + juce::String (c.bands) + u8 (" bandas, ") : u8 ("sem limite de bandas, ")) + juce::String (c.f0, 0) + u8 ("–")
            + juce::String (c.f1, 0) + " Hz, " + juce::String (c.g0, 0) + " a " + juce::String (c.g1, 0) + " dB, Q "
            + juce::String (c.q0, 1) + " a " + juce::String (c.q1, 1) + ")…");
 }
@@ -2331,7 +2345,7 @@ void MainComponent::timerCallback()
     {
         if (state.tab == "mic") refreshMicStatus();
         const auto before = apo.status();
-        apo.refresh();
+        apo.refresh (false);
         const auto& after = apo.status();
         if (before.installed != after.installed || before.writable != after.writable
             || before.includePresent != after.includePresent || before.otherActiveLines != after.otherActiveLines)

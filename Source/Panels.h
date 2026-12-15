@@ -20,6 +20,10 @@ public:
     OptField();
     void setOpt (double v);
     double getOpt() const;
+    // Campo "Limitar quantidade de bandas": vazio = sem limite (0).
+    void makeBandLimit();
+    void setLimit (int n) { setText (n > 0 ? juce::String (n) : juce::String(), false); }
+    int getLimit() const;
     std::function<void()> onCommit;
     void mouseUp (const juce::MouseEvent& e) override { TextEditor::mouseUp (e); fieldux::openKeyboard (*this); }
     void lookAndFeelChanged() override { TextEditor::lookAndFeelChanged(); fieldux::recolour (*this); }
@@ -101,9 +105,10 @@ private:
     juce::ComboBox target, constraints;
     juce::TextButton loadTg { u8 ("Carregar target") }, run { u8 ("Gerar Auto EQ") }, tgClear;
     Switch mLs, mHs;
-    NumberField mN, mF0, mF1, mG0, mG1, mQ0, mQ1;
+    OptField mN, pN;
+    NumberField mF0, mF1, mG0, mG1, mQ0, mQ1;
     // direita: presets dos targets
-    NumberField pF0, pF1, pG0, pG1, pQ0, pQ1, pN;
+    NumberField pF0, pF1, pG0, pG1, pQ0, pQ1;
     Switch pLs, pHs;
     Segmented nvMode { { "dB", "Hz" } };
     OptField nvDb, nvHz, nvSm, nvY;
@@ -112,6 +117,7 @@ private:
     juce::OwnedArray<Caption> caps;
     juce::String mode = "def", fileTgName;
     bool modeAutoSet = false, filling = false, presetsBlock = true;
+    int mLast = 0;
     juce::Rectangle<int> leftArea, rightArea;
 };
 
@@ -257,7 +263,8 @@ private:
     const bool mobile;
     const juce::String phone;
     Done onDone;
-    NumberField f0, f1, g0, g1, q0, q1, n;
+    NumberField f0, f1, g0, g1, q0, q1;
+    OptField n;
     Switch ls, hs;
     Segmented nvMode { { "dB", "Hz" } };
     OptField nvDb, nvHz, nvSm, nvY;

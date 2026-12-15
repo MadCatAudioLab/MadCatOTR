@@ -250,6 +250,7 @@ private:
     juce::Label clipLbl, toastLbl, busyLbl;
 
     juce::String apoError, genName;
+    juce::String wantPreset;   // preset de target tocado antes de ficar pronto
     bool applyPending = false, savePending = false;
     juce::uint32 lastChangeMs = 0, lastApplyMs = 0, toastUntil = 0;
     int ticks = 0;
