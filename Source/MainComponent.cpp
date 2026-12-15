@@ -1580,6 +1580,12 @@ void MainComponent::refreshAndroidUi()
 void MainComponent::refreshApoUi()
 {
     if (kMobile) { refreshAndroidUi(); return; }
+    // o exemplo que vem com o Equalizer APO muda o EQ e o microfone: sai sozinho (com cópia do config.txt)
+    if (apo.status().includePresent && apo.status().writable && apo.onlyStockExample())
+    {
+        juce::String err;
+        if (apo.disableOthers (err)) { toast (u8 ("Exemplo do Equalizer APO desativado: ele mudava o seu EQ.")); applyPending = true; }
+    }
     const auto& s = apo.status();
     juce::String text, tip;
     bool ok = false;

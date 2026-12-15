@@ -464,6 +464,7 @@ namespace
         { "Ainda calculando. Clique para calcular este agora.", "Still calculating. Click to calculate this one now." },
         { "até ", "up to " },
         { "sem limite de bandas, ", "no band limit, " },
+        { "Exemplo do Equalizer APO desativado: ele mudava o seu EQ.", "Equalizer APO example turned off: it was changing your EQ." },
         { "Idioma: English", "Language: Português" }
         };
         return d;

@@ -74,6 +74,8 @@ public:
 
     // Device Selector do APO (onde se marcam os dispositivos). Pede administrador ao abrir.
     juce::File deviceSelectorExe() const;
+    // As outras linhas ativas são só o exemplo que o Equalizer APO instala (-6 dB, example.txt e um GraphicEQ plano)?
+    bool onlyStockExample() const;
     bool openDeviceSelector();
     bool launchDeviceSelectorNow();   // já elevado (MadCatOTR.exe --device-selector)
 

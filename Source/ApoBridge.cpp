@@ -267,6 +267,27 @@ bool ApoBridge::removeEverything (juce::String& error)
     return true;
 }
 
+bool ApoBridge::onlyStockExample() const
+{
+    if (st.otherActiveLines.isEmpty()) return false;
+    for (auto& l : st.otherActiveLines)
+    {
+        const auto cmd = l.upToFirstOccurrenceOf (":", false, false).trim().toLowerCase();
+        const auto val = l.fromFirstOccurrenceOf (":", false, false).trim().toLowerCase();
+        if (cmd == "preamp" && val.removeCharacters (" ") == "-6db") continue;
+        if (cmd == "include" && val.unquoted() == "example.txt") continue;
+        if (cmd == "graphiceq")
+        {
+            bool flat = true;
+            for (auto& node : juce::StringArray::fromTokens (val, ";", {}))
+                if (node.trim().isNotEmpty() && node.trim().fromFirstOccurrenceOf (" ", false, false).getDoubleValue() != 0.0) flat = false;
+            if (flat) continue;
+        }
+        return false;   // linha de alguém: não mexe
+    }
+    return true;
+}
+
 juce::File ApoBridge::deviceSelectorExe() const
 {
     // APO 1.4+: DeviceSelector.exe. Versões antigas: Configurator.exe.
