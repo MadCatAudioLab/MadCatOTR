@@ -83,6 +83,8 @@ namespace
         { "para trocar de fone. O Equalizer APO continua instalado.\n\nAntes, se quiser, exporte o fone completo pela engrenagem.", "to switch headphones. Equalizer APO stays installed.\n\nIf you want, export the full headphone from the gear menu first." },
         { "Atualizar", "Update" },
         { "Baixando a atualização…", "Downloading the update…" },
+        { "Baixando a atualização… Ao terminar, toque em Instalar.", "Downloading the update… When it finishes, tap Install." },
+        { "Não foi possível baixar a atualização. Abrindo a página da versão.", "Could not download the update. Opening the release page." },
         { "Compara com e sem a sala, no mesmo volume (atalho: tecla espaço nesta aba).", "Compares with and without the room at the same volume (shortcut: space key on this tab)." },
         { "Comparação A/B (volume igualado)", "A/B comparison (level matched)" },
         { "Customs, FR e presets continuam guardados.", "Customs, FR and presets stay saved." },

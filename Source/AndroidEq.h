@@ -34,4 +34,7 @@ namespace androideq
     juce::String copyFromUri (const juce::String& uri, const juce::File& destDir);
     juce::String displayName (const juce::String& uri);
     juce::String copyToUri (const juce::File& src, const juce::String& uri);
+
+    // Atualização: baixa o APK (url) e abre o instalador do Android ao terminar. "" ou "!" + erro.
+    juce::String installUpdate (const juce::String& url);
 }

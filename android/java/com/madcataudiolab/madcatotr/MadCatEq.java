@@ -9,6 +9,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Environment;
 
 public final class MadCatEq
 {
@@ -182,5 +188,56 @@ public final class MadCatEq
             try { out[i] = Float.parseFloat (p[i]); } catch (NumberFormatException e) { out[i] = 0; }
         }
         return out;
+    }
+
+    // ---- Atualização ----
+    // Baixa o APK da Release (o DownloadManager segue o redirecionamento do GitHub e mostra o progresso na
+    // notificação) e, ao terminar, abre o instalador do Android. O Android sempre pede a confirmação "Instalar";
+    // na primeira vez ele mesmo pede para permitir que o MadCatOTR instale apps. Devolve "" ou "!" + erro.
+    public static String installUpdate (String url)
+    {
+        final Context c = app();
+        if (c == null) return "!no context";
+        try
+        {
+            final DownloadManager dm = (DownloadManager) c.getSystemService (Context.DOWNLOAD_SERVICE);
+            if (dm == null) return "!DownloadManager";
+            final java.io.File dir = c.getExternalFilesDir (Environment.DIRECTORY_DOWNLOADS);
+            if (dir != null) { final java.io.File old = new java.io.File (dir, "MadCatOTR-update.apk"); if (old.exists()) old.delete(); }
+
+            final DownloadManager.Request req = new DownloadManager.Request (Uri.parse (url))
+                .setTitle ("MadCatOTR")
+                .setMimeType ("application/vnd.android.package-archive")
+                .setNotificationVisibility (DownloadManager.Request.VISIBILITY_VISIBLE)
+                .setDestinationInExternalFilesDir (c, Environment.DIRECTORY_DOWNLOADS, "MadCatOTR-update.apk");
+            final long id = dm.enqueue (req);
+
+            final BroadcastReceiver done = new BroadcastReceiver()
+            {
+                @Override public void onReceive (Context ctx, Intent intent)
+                {
+                    if (intent.getLongExtra (DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+                    try { ctx.getApplicationContext().unregisterReceiver (this); } catch (Exception ignored) {}
+                    boolean ok = false;
+                    try (Cursor q = dm.query (new DownloadManager.Query().setFilterById (id)))
+                    {
+                        if (q != null && q.moveToFirst())
+                            ok = q.getInt (q.getColumnIndexOrThrow (DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL;
+                    }
+                    catch (Exception ignored) {}
+                    final Uri apk = ok ? dm.getUriForDownloadedFile (id) : null;
+                    if (apk == null) return;
+                    final Intent install = new Intent (Intent.ACTION_VIEW)
+                        .setDataAndType (apk, "application/vnd.android.package-archive")
+                        .addFlags (Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { ctx.startActivity (install); } catch (Exception ignored) {}
+                }
+            };
+            final IntentFilter f = new IntentFilter (DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33) c.registerReceiver (done, f, Context.RECEIVER_EXPORTED);
+            else c.registerReceiver (done, f);
+            return "";
+        }
+        catch (Exception e) { return "!" + e.getMessage(); }
     }
 }

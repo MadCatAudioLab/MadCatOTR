@@ -109,6 +109,11 @@ juce::String copyToUri (const juce::File& src, const juce::String& uri)
     return callString ("copyToUri", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", { src.getFullPathName(), uri });
 }
 
+juce::String installUpdate (const juce::String& url)
+{
+    return callString ("installUpdate", "(Ljava/lang/String;)Ljava/lang/String;", { url });
+}
+
 bool supported() { return true; }
 
 void apply (bool on, const eq::Preset& p, double extraPreampDb)
@@ -162,6 +167,7 @@ void setGlobalMode (bool global)
 juce::String copyFromUri (const juce::String&, const juce::File&) { return "!android only"; }
 juce::String displayName (const juce::String&) { return {}; }
 juce::String copyToUri (const juce::File&, const juce::String&) { return "android only"; }
+juce::String installUpdate (const juce::String&) { return "!android only"; }
 bool supported() { return false; }
 void apply (bool, const eq::Preset&, double) {}
 Status status() { return {}; }

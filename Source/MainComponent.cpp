@@ -2295,6 +2295,17 @@ void MainComponent::checkUpdate (bool manual)
                       u8 ("Atualizar"), [safe, r]
         {
             if (safe == nullptr) return;
+           #if JUCE_ANDROID
+            if (r.setupUrl.isNotEmpty())
+            {
+                // baixa o APK e abre o instalador do Android sozinho
+                const auto err = androideq::installUpdate (r.setupUrl);
+                if (err.isEmpty()) { safe->toast (u8 ("Baixando a atualização… Ao terminar, toque em Instalar.")); return; }
+                safe->toast (u8 ("Não foi possível baixar a atualização. Abrindo a página da versão."), true);
+                juce::URL (r.pageUrl).launchInDefaultBrowser();
+                return;
+            }
+           #endif
             if (r.setupUrl.isEmpty() || kMobile) { juce::URL (r.setupUrl.isNotEmpty() ? r.setupUrl : r.pageUrl).launchInDefaultBrowser(); return; }
             safe->toast (u8 ("Baixando a atualização…"));
             updater::download (r.setupUrl, [safe, r] (juce::File f, juce::String err)
