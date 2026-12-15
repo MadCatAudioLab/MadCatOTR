@@ -147,6 +147,7 @@ namespace
         { ": filtro sem ganho, ignorado.", ": filter without gain, ignored." },
         { ": não parece um target (frequência, dB).", ": does not look like a target (frequency, dB)." },
         { ": não parece uma FR (frequência, dB).", ": does not look like an FR (frequency, dB)." },
+        { ": não foi possível ler o arquivo (vazio ou sem permissão).", ": could not read the file (empty or no permission)." },
         { ": número de canais não suportado.", ": unsupported number of channels." },
         { ": tipo de filtro desconhecido (", ": unknown filter type (" },
         { "A pasta continua sem permissão de escrita.", "The folder still has no write permission." },

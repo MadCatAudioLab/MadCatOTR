@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** A native equalizer for **Windows** (system-wide audio through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)) and **Android** (all apps, through Android's own equalizer), with the Auto EQ, the targets and the look of [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Initial test version (0.5.2).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
+> ⚠️ **Initial test version (0.5.3).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
 
 ## Install
 

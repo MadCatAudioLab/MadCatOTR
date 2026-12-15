@@ -979,7 +979,9 @@ void MainComponent::loadTargetFile()
     {
         const auto f = filepick::result (fc);
         if (f == juce::File()) return;
-        auto c = squig::tsvParse (f.loadFileAsString().toStdString());
+        const auto text = f.loadFileAsString();
+        if (text.isEmpty()) { toast (f.getFileName() + u8 (": não foi possível ler o arquivo (vazio ou sem permissão)."), true); return; }
+        auto c = squig::tsvParse (text.toStdString());
         if (c.size() < 10) { toast (f.getFileName() + u8 (": não parece um target (frequência, dB)."), true); return; }
         state.tgGrid = squig::toGrid ({ c });
         state.tgName = cleanName (f);
