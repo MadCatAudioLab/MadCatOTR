@@ -9,6 +9,7 @@
 #include "IrStore.h"
 #include "RoomSim.h"
 #include "Targets.h"
+#include "PresetStore.h"
 #include "Theme.h"
 
 // Campo numérico opcional: vazio = "auto" (NaN).
@@ -176,6 +177,40 @@ private:
     juce::Slider amountSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label amountLbl;
     Segmented ab;
+    juce::OwnedArray<Caption> caps;
+};
+
+// Aba Microfone (só Windows): supressão de ruído RNNoise e volume, pelo Equalizer APO no microfone.
+class MicPanel : public juce::Component
+{
+public:
+    MicPanel();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+
+    void setSettings (const MicSettings& m);
+    MicSettings settings() const;
+    // Situação dos microfones e do plugin (texto já pronto) e se há algo a resolver (fica em destaque).
+    void setStatus (const juce::String& text, bool warn);
+
+    std::function<void()> onChanged, onDeviceSelector, onWindowsSound;
+
+private:
+    struct Row
+    {
+        juce::Slider s { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+        juce::Label val;
+        std::function<juce::String (double)> fmt;
+    };
+    void setupRow (Row& r, double lo, double hi, double step, double dbl, std::function<juce::String (double)> fmt,
+                   const juce::String& tip);
+    void refreshEnabled();
+
+    Switch master, ns;
+    Row gain, vad, grace, retro, mix;
+    juce::Label status, note, masterLbl, nsLbl;
+    bool statusWarn = false;
+    juce::TextButton devSel { u8 ("Abrir o Device Selector") }, winSound { u8 ("Microfones do Windows") };
     juce::OwnedArray<Caption> caps;
 };
 

@@ -182,7 +182,7 @@ private:
     androideq::Status droidStatus;
     void refreshAndroidUi();
     void layoutCompact();
-    juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" }, tabRoom { u8 ("Sala") };
+    juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" }, tabRoom { u8 ("Sala") }, tabMic { u8 ("Microfone") };
     BandList bands;
     juce::Label waveletLbl;
     juce::TextButton waveletDel { u8 ("Remover Wavelet") };
@@ -190,6 +190,8 @@ private:
     EasyEqPanel easyPanel;
     IrPanel irPanel;
     RoomPanel roomPanel;
+    MicPanel micPanel;
+    void refreshMicStatus();
     void refreshRoomInfo (double headroomDb, const juce::String& err);
     // engrenagem: fone completo, atualização e reset (paridade com o MadCatEQ)
     void exportPhone();

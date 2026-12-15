@@ -12,6 +12,9 @@
 #ifndef ApoSetup
   #define ApoSetup "..\build\EqualizerAPO-x64-1.4.2.exe"
 #endif
+#ifndef RnnoiseDir
+  #define RnnoiseDir "..\build\rnnoise"
+#endif
 #ifndef BuildDir
   #define BuildDir "..\build\MadCatOTR_artefacts\Release"
 #endif
@@ -63,6 +66,12 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Sho
 
 [Files]
 Source: "{#BuildDir}\MadCatOTR.exe"; DestDir: "{app}"; Flags: ignoreversion
+; supressão de ruído do microfone: RNNoise suppression for voice (werman, GPL v3), carregado pelo Equalizer APO
+; o APO (audiodg) mantém a DLL aberta enquanto o microfone está em uso: mesma versão = não copia; versão nova
+; ocupada = troca no próximo reinício, sem travar a instalação
+Source: "{#RnnoiseDir}\rnnoise_mono.dll"; DestDir: "{app}"; Flags: restartreplace uninsrestartdelete
+Source: "{#RnnoiseDir}\LICENSE-noise-suppression-for-voice.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#RnnoiseDir}\SOURCE.txt"; DestDir: "{app}\licenses"; DestName: "SOURCE-noise-suppression-for-voice.txt"; Flags: ignoreversion
 Source: "third_party\EqualizerAPO-License.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\Resources\rooms\LICENSE-RealRoomBRIRs.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 ; Equalizer APO (GPL v2, de Jonas Thedering; código-fonte em https://sourceforge.net/projects/equalizerapo/files/)

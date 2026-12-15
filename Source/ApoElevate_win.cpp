@@ -8,6 +8,9 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <string>
+#include <vector>
+#include <cwctype>
+#include "MicInfo.h"
 
 // Executa, como administrador:  icacls "<pasta>" /grant *S-1-5-32-545:(OI)(CI)M
 // S-1-5-32-545 = grupo Usuários (vale em Windows de qualquer idioma). M = modificar.
@@ -52,6 +55,95 @@ int madcatApoDeviceCount()
                                      nullptr, nullptr, nullptr, nullptr, nullptr);
     RegCloseKey (key);
     return q == ERROR_SUCCESS ? (int) subKeys : -1;
+}
+
+// ---- microfones ------------------------------------------------------------------------------
+namespace
+{
+    std::wstring lower (std::wstring s) { for (auto& c : s) c = (wchar_t) std::towlower (c); return s; }
+
+    std::wstring regString (HKEY key, const wchar_t* name)
+    {
+        DWORD type = 0, size = 0;
+        if (RegQueryValueExW (key, name, nullptr, &type, nullptr, &size) != ERROR_SUCCESS || size == 0) return {};
+        if (type != REG_SZ && type != REG_EXPAND_SZ && type != REG_MULTI_SZ) return {};
+        std::vector<wchar_t> buf (size / sizeof (wchar_t) + 2, 0);
+        if (RegQueryValueExW (key, name, nullptr, &type, (LPBYTE) buf.data(), &size) != ERROR_SUCCESS) return {};
+        // REG_MULTI_SZ: junta tudo (só procuramos texto dentro)
+        for (size_t i = 0; i + 1 < buf.size(); ++i) if (buf[i] == 0 && buf[i + 1] != 0) buf[i] = L' ';
+        return std::wstring (buf.data());
+    }
+
+    // O Equalizer APO se registra no FxProperties do dispositivo com o CLSID dele.
+    bool fxHasEqualizerApo (HKEY dev)
+    {
+        static const std::wstring clsid = L"{eacd2258-fcac-4ff4-b36d-419e924a6d79}";
+        HKEY fx = nullptr;
+        if (RegOpenKeyExW (dev, L"FxProperties", 0, KEY_READ | KEY_WOW64_64KEY, &fx) != ERROR_SUCCESS) return false;
+        bool found = false;
+        wchar_t name[256];
+        for (DWORD i = 0; ! found; ++i)
+        {
+            DWORD len = 256;
+            if (RegEnumValueW (fx, i, name, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            found = lower (regString (fx, name)).find (clsid) != std::wstring::npos;
+        }
+        RegCloseKey (fx);
+        return found;
+    }
+
+    bool childApoHas (const std::wstring& guid)
+    {
+        HKEY k = nullptr;
+        if (RegOpenKeyExW (HKEY_LOCAL_MACHINE, (L"SOFTWARE\\EqualizerAPO\\Child APOs\\" + guid).c_str(), 0,
+                           KEY_READ | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return false;
+        RegCloseKey (k);
+        return true;
+    }
+}
+
+std::vector<MadcatMic> madcatListMics()
+{
+    std::vector<MadcatMic> out;
+    HKEY cap = nullptr;
+    if (RegOpenKeyExW (HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Capture",
+                       0, KEY_READ | KEY_WOW64_64KEY, &cap) != ERROR_SUCCESS) return out;
+    wchar_t sub[256];
+    for (DWORD i = 0;; ++i)
+    {
+        DWORD len = 256;
+        if (RegEnumKeyExW (cap, i, sub, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        HKEY dev = nullptr;
+        if (RegOpenKeyExW (cap, sub, 0, KEY_READ | KEY_WOW64_64KEY, &dev) != ERROR_SUCCESS) continue;
+
+        DWORD state = 0, sz = sizeof (state);
+        const bool active = RegQueryValueExW (dev, L"DeviceState", nullptr, nullptr, (LPBYTE) &state, &sz) == ERROR_SUCCESS
+                            && state == 1;   // DEVICE_STATE_ACTIVE
+        if (active)
+        {
+            MadcatMic m;
+            m.guid = sub;
+            HKEY props = nullptr;
+            if (RegOpenKeyExW (dev, L"Properties", 0, KEY_READ | KEY_WOW64_64KEY, &props) == ERROR_SUCCESS)
+            {
+                const auto desc = regString (props, L"{a45c254e-df1c-4efd-8020-67d146a850e0},2");    // "Microfone"
+                const auto iface = regString (props, L"{b3f8fa53-0004-438e-9003-51a46e139bfc},6");   // "Realtek Audio"
+                m.name = iface.empty() ? desc : (desc.empty() ? iface : desc + L" (" + iface + L")");
+                // PKEY_AudioEngine_DeviceFormat: WAVEFORMATEX; nSamplesPerSec no byte 4
+                BYTE fmt[128];
+                DWORD fsz = sizeof (fmt), type = 0;
+                if (RegQueryValueExW (props, L"{f19f064d-082c-4e27-bc73-6882a1bb8e4c},0", nullptr, &type, fmt, &fsz) == ERROR_SUCCESS
+                    && type == REG_BINARY && fsz >= 8)
+                    m.rate = (unsigned) fmt[4] | ((unsigned) fmt[5] << 8) | ((unsigned) fmt[6] << 16) | ((unsigned) fmt[7] << 24);
+                RegCloseKey (props);
+            }
+            m.apo = fxHasEqualizerApo (dev) || childApoHas (m.guid);
+            out.push_back (m);
+        }
+        RegCloseKey (dev);
+    }
+    RegCloseKey (cap);
+    return out;
 }
 
 #endif

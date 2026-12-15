@@ -6,6 +6,9 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "MicInfo.h"
+
+struct MicSettings;
 
 class ApoBridge
 {
@@ -54,6 +57,18 @@ public:
     juce::File backupFile() const { return st.configDir.getChildFile ("config.txt.madcatotr-backup"); }
 
     static juce::File findConfigDir();
+
+    // Plugin RNNoise (VST2 do werman, noise-suppression-for-voice) instalado junto com o app.
+    static juce::File rnnoiseDll();
+
+    // Monta o arquivo inteiro: o EQ só nas saídas ("Stage: post-mix") e o microfone só na captura
+    // ("Stage: capture", o único estágio dos dispositivos de entrada). No fim volta ao estágio padrão,
+    // para as linhas do config.txt que vêm depois do Include não mudarem de comportamento.
+    static juce::String rnnoiseChunk (const MicSettings& mic);
+    static juce::String composeText (const juce::String& eqText, const MicSettings& mic, const juce::File& dll);
+
+    // Microfones do Windows (nome, taxa, se o APO está neles).
+    static std::vector<MadcatMic> listMics();
 
     // Device Selector do APO (onde se marcam os dispositivos). Pede administrador ao abrir.
     juce::File deviceSelectorExe() const;

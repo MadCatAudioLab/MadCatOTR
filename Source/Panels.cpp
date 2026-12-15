@@ -918,3 +918,187 @@ void PresetParamsDialog::show (juce::Component* parent, const AqConstraints& sta
     if (auto* w = o.launchAsync())
         w->setLookAndFeel (&parent->getLookAndFeel());
 }
+
+// ---------------------------------------------------------------------------------------------
+// Aba Microfone
+
+MicPanel::MicPanel()
+{
+    for (auto* l : { &masterLbl, &nsLbl })
+    {
+        l->setFont (MadCatLookAndFeel::uiFont (13.0f, true));
+        addAndMakeVisible (*l);
+    }
+    masterLbl.setJustificationType (juce::Justification::centredRight);
+    nsLbl.setText (u8 ("Supressão de ruído (RNNoise)"), juce::dontSendNotification);
+    master.setButtonText (u8 ("Ligado"));
+    master.setTooltip (u8 ("Liga ou desliga tudo o que o MadCatOTR faz no microfone (supressão de ruído e volume)."));
+    master.onClick = [this] { refreshEnabled(); if (onChanged) onChanged(); };
+    master.getProperties().set ("bold", true);
+    addAndMakeVisible (master);
+
+    ns.setButtonText (u8 ("Supressão de ruído (RNNoise)"));
+    ns.setTooltip (u8 ("Tira do microfone o que não é voz: ventilador, teclado, ar-condicionado, rua."));
+    ns.onClick = [this] { refreshEnabled(); if (onChanged) onChanged(); };
+    addAndMakeVisible (ns);
+
+    auto db = [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; };
+    auto pct = [] (double v) { return juce::String (juce::roundToInt (v)) + " %"; };
+    auto ms = [] (double v) { return juce::String (juce::roundToInt (v)) + " ms"; };
+    setupRow (gain, -20.0, 20.0, 0.5, 0.0, db, u8 ("Volume do microfone, antes da supressão. Vale mesmo com a supressão desligada. Duplo clique = 0 dB."));
+    setupRow (vad, 50.0, 99.0, 1.0, 85.0, pct, u8 ("Abaixo desta probabilidade de ser voz, o som é silenciado. Mais alto = corta mais ruído, mas pode comer o começo das palavras. Entre 85% e 95% costuma ir bem. Duplo clique = 85%."));
+    setupRow (grace, 0.0, 1000.0, 10.0, 200.0, ms, u8 ("Quanto tempo o microfone fica aberto depois da última voz, para não cortar o fim das palavras. Duplo clique = 200 ms."));
+    setupRow (retro, 0.0, 100.0, 10.0, 0.0, ms, u8 ("Abre um pouco antes do começo da fala. Atenção: acrescenta esse tempo de atraso na sua voz. Duplo clique = 0 ms."));
+    setupRow (mix, 0.0, 100.0, 1.0, 100.0, pct, u8 ("100% = só o som limpo. Menos que isso mistura um pouco do som original, se a voz ficar artificial. Duplo clique = 100%."));
+
+    for (auto* l : { &status, &note })
+    {
+        l->setFont (MadCatLookAndFeel::uiFont (12.5f));
+        l->setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (*l);
+    }
+    note.setFont (MadCatLookAndFeel::uiFont (11.5f));
+    note.setText (u8 ("Para valer no microfone, o Equalizer APO precisa estar instalado nele: no Device Selector, ")
+                  + u8 ("aba Capture, marque o microfone, clique em OK e reinicie o Windows. O microfone tem de estar em 48 kHz. ")
+                  + u8 ("Plugin: RNNoise suppression for voice, de werman (GPL v3), com o RNNoise da Xiph."),
+                  juce::dontSendNotification);
+    devSel.onClick = [this] { if (onDeviceSelector) onDeviceSelector(); };
+    devSel.setTooltip (u8 ("Abre o Device Selector do Equalizer APO (pede administrador). Na aba Capture, marque o microfone."));
+    winSound.onClick = [this] { if (onWindowsSound) onWindowsSound(); };
+    winSound.setTooltip (u8 ("Abre a aba Gravação do Som do Windows: Propriedades do microfone > Avançado > 48000 Hz."));
+    addAndMakeVisible (devSel);
+    addAndMakeVisible (winSound);
+
+    for (auto t : { u8 ("Volume do microfone"), u8 ("Limiar de voz"), u8 ("Segurar depois da fala"), u8 ("Abrir antes da fala (atrasa a voz)"),
+                    u8 ("Mistura"), u8 ("Microfones") })
+        addAndMakeVisible (caps.add (new Caption (t)));
+    refreshEnabled();
+}
+
+void MicPanel::setupRow (Row& r, double lo, double hi, double step, double dbl, std::function<juce::String (double)> fmt,
+                         const juce::String& tip)
+{
+    r.fmt = fmt;
+    r.s.setRange (lo, hi, step);
+    r.s.setDoubleClickReturnValue (true, dbl);
+    r.s.setTooltip (tip);
+    r.s.onValueChange = [this, &r]
+    {
+        r.val.setText (r.fmt (r.s.getValue()), juce::dontSendNotification);
+        if (onChanged) onChanged();
+    };
+    r.val.setFont (MadCatLookAndFeel::uiFont (13.0f, true));
+    r.val.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (r.s);
+    addAndMakeVisible (r.val);
+}
+
+void MicPanel::refreshEnabled()
+{
+    const bool on = master.getToggleState();
+    masterLbl.setText (on ? u8 ("Ligado") : u8 ("Desligado"), juce::dontSendNotification);
+    nsLbl.setEnabled (on);
+    ns.setEnabled (on);
+    gain.s.setEnabled (on);
+    gain.val.setEnabled (on);
+    for (auto* r : { &vad, &grace, &retro, &mix })
+    {
+        r->s.setEnabled (on && ns.getToggleState());
+        r->val.setEnabled (on && ns.getToggleState());
+    }
+}
+
+void MicPanel::setSettings (const MicSettings& m)
+{
+    master.setToggleState (m.on, juce::dontSendNotification);
+    ns.setToggleState (m.nsOn, juce::dontSendNotification);
+    const std::pair<Row*, double> rows[] = { { &gain, m.gainDb }, { &vad, m.vadPct }, { &grace, m.graceMs },
+                                             { &retro, m.retroMs }, { &mix, m.mixPct } };
+    for (auto& [r, v] : rows)
+    {
+        r->s.setValue (v, juce::dontSendNotification);
+        r->val.setText (r->fmt (r->s.getValue()), juce::dontSendNotification);
+    }
+    refreshEnabled();
+}
+
+MicSettings MicPanel::settings() const
+{
+    MicSettings m;
+    m.on = master.getToggleState();
+    m.nsOn = ns.getToggleState();
+    m.gainDb = gain.s.getValue();
+    m.vadPct = vad.s.getValue();
+    m.graceMs = grace.s.getValue();
+    m.retroMs = retro.s.getValue();
+    m.mixPct = mix.s.getValue();
+    return m;
+}
+
+void MicPanel::setStatus (const juce::String& text, bool warn)
+{
+    statusWarn = warn;
+    status.setText (text, juce::dontSendNotification);
+    status.setColour (juce::Label::textColourId, warn ? palOf (*this).warn : palOf (*this).fg);
+    repaint();
+}
+
+void MicPanel::paint (juce::Graphics& g)
+{
+    panelBg (g, *this, getLocalBounds());
+    g.setColour (palOf (*this).fg);
+    g.setFont (MadCatLookAndFeel::uiFont (13.5f, true));
+    const auto head = getLocalBounds().reduced (12, 8).removeFromTop (18);
+    const auto title = u8 ("Microfone");
+    g.drawText (title, head, juce::Justification::centredLeft);
+    g.setColour (palOf (*this).mut);
+    g.setFont (MadCatLookAndFeel::uiFont (12.0f));
+    const int tw = juce::GlyphArrangement::getStringWidthInt (MadCatLookAndFeel::uiFont (13.5f, true), title) + 14;
+    g.drawText (u8 ("Supressão de ruído e volume, aplicados pelo Equalizer APO na sua voz."), head.withTrimmedLeft (tw).withTrimmedRight (140),
+                juce::Justification::centredLeft, true);
+}
+
+void MicPanel::resized()
+{
+    auto a = getLocalBounds().reduced (12, 8);
+    {
+        auto top = a.removeFromTop (20);
+        master.setBounds (top.removeFromRight (40));
+        masterLbl.setBounds (top.removeFromRight (90));
+    }
+    a.removeFromTop (6);
+    auto left = a.removeFromLeft (a.getWidth() / 2 - 8);
+    a.removeFromLeft (16);
+    auto right = a;
+
+    auto row = [] (juce::Rectangle<int>& area, Caption* cap, Row& r)
+    {
+        cap->setBounds (area.removeFromTop (14));
+        auto rr = area.removeFromTop (26);
+        r.val.setBounds (rr.removeFromRight (64));
+        r.s.setBounds (rr);
+        area.removeFromTop (6);
+    };
+    {
+        auto r = left.removeFromTop (26);
+        ns.setBounds (r.removeFromLeft (40));
+        r.removeFromLeft (8);
+        nsLbl.setBounds (r);
+    }
+    left.removeFromTop (6);
+    row (left, caps[1], vad);
+    row (left, caps[2], grace);
+    row (left, caps[3], retro);
+    row (left, caps[4], mix);
+
+    row (right, caps[0], gain);
+    right.removeFromTop (4);
+    caps[5]->setBounds (right.removeFromTop (14));
+    status.setBounds (right.removeFromTop (64));
+    auto br = right.removeFromTop (28);
+    devSel.setBounds (br.removeFromLeft (br.getWidth() / 2 - 3));
+    br.removeFromLeft (6);
+    winSound.setBounds (br);
+    right.removeFromTop (8);
+    note.setBounds (right);
+}

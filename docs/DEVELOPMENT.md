@@ -25,7 +25,8 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | `Source/FrCurve.*` | Reading FR files (txt/csv), L/R averaging. |
 | `Source/Targets.*` | Target list (from `Resources/targets.json`), brands, ready-made presets and the EasyEQ table. |
 | `Source/AutoEqService.*` | Connects the engine to the UI: background calculation of target presets, manual Auto EQ, EasyEQ. |
-| `Source/ApoBridge.*` | Everything that touches Equalizer APO: finding the folder, writing, Include, backup, disabling other lines, uninstall. |
+| `Source/ApoBridge.*` | Everything that touches Equalizer APO: finding the folder, writing, Include, backup, disabling other lines, uninstall. Builds the file: EQ in `Stage: post-mix` (outputs) and microphone in `Stage: capture` (`Preamp` + RNNoise `VSTPlugin` with `ChunkData`). |
+| `Source/MicInfo.h`, `Source/ApoElevate_win.cpp` | Windows microphones read from the registry: name, sample rate and whether APO is on them. |
 | `Source/ApoElevate_win.cpp` | Asks for UAC once to unlock the APO folder (only if the installer did not already). |
 | `Source/IrStore.*` | IRs: stores the `.wav` files, converts them to the device sample rate and builds the `Convolution:` lines. |
 | `Source/RoomSim.*` | Speaker simulation (Room tab): loads the embedded rooms, mixes direct sound and room, level match, anti-clipping headroom, writes 4 mono `.wav` and the `Copy`/`Convolution` lines. |
@@ -38,7 +39,7 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | `Source/Theme.*` | Colors (light/dark), fonts, icons and control drawing. |
 | `Resources/` | Cat (background), icon, targets, rooms (`Resources/rooms`, made by `tools/prepare_rooms.py`). Files here are embedded in the `.exe` via `juce_add_binary_data` in `CMakeLists.txt`. |
 | `Tests/` | Core tests and checks against APO and against MadCatEQ. |
-| `installer/MadCatOTR.iss` | Installer (Inno Setup). |
+| `installer/MadCatOTR.iss` | Installer (Inno Setup). Ships `rnnoise_mono.dll`, which the CI `rnnoise` job builds from noise-suppression-for-voice v1.22 (commit checked). |
 | `.github/workflows/build.yml` | Automatic Windows build, installer, `.zip` and Release. |
 
 ## Where to change

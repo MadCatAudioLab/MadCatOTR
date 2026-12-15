@@ -14,6 +14,18 @@ struct StoredPreset
     bool builtIn = false;
 };
 
+// Microfone (só Windows): supressão de ruído RNNoise e volume, aplicados pelo Equalizer APO no estágio de captura.
+struct MicSettings
+{
+    bool on = false;            // chave geral: desligada = nada no microfone
+    bool nsOn = true;           // supressão de ruído (RNNoise) ligada (vale quando a chave geral está ligada)
+    double gainDb = 0.0;        // volume do microfone (-20 a +20 dB); vale com ou sem a supressão
+    double vadPct = 85.0;       // limiar de voz: abaixo disso o som é silenciado
+    double graceMs = 200.0;     // quanto tempo o som fica aberto depois da última voz
+    double retroMs = 0.0;       // abre um pouco antes do começo da fala (acrescenta essa latência)
+    double mixPct = 100.0;      // 100% = só o som limpo; menos = mistura com o original
+};
+
 struct AppState
 {
     eq::Preset work;                 // o que está na tela e no APO
@@ -52,6 +64,8 @@ struct AppState
     // verificação de atualização (como no MadCatEQ): "auto" = a cada 7 dias ao abrir, "manual" = só pelo menu
     juce::String updMode = "auto";
     juce::int64 updLast = 0;         // ms desde 1970 da última verificação que deu certo
+
+    MicSettings mic;
 
     juce::StringArray openGroups { "cus" };
     juce::String tab = "bands";
