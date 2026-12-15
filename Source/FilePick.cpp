@@ -33,13 +33,18 @@ static juce::File cacheDir()
 // Endereço content:// exatamente como o Android devolveu (o JUCE guarda o texto sem mexer na codificação).
 static juce::String uriOf (const juce::URL& url) { return url.toString (true); }
 
+// No Android, URL::isLocalFile() do JUCE diz "sim" para content:// de Downloads/armazenamento e
+// devolve um caminho /storage/... que o app não tem permissão de ler (o arquivo vinha vazio).
+// Só tratamos como arquivo local o que for file:// de verdade; o resto passa pelo ContentResolver.
+static bool reallyLocal (const juce::URL& url) { return url.getScheme() == "file"; }
+
 juce::Array<juce::File> results (const juce::FileChooser& fc)
 {
     juce::Array<juce::File> out;
     errorText().clear();
     for (auto& url : fc.getURLResults())
     {
-        if (url.isLocalFile()) { out.add (url.getLocalFile()); continue; }
+        if (reallyLocal (url)) { out.add (url.getLocalFile()); continue; }
         const auto r = androideq::copyFromUri (uriOf (url), cacheDir());
         if (r.isEmpty() || r.startsWith ("!")) { report (u8 ("Não foi possível abrir o arquivo"), r.substring (1)); continue; }
         out.add (juce::File (r));
@@ -51,7 +56,7 @@ juce::File saveTarget (const juce::FileChooser& fc, const juce::String& suggeste
 {
     if (fc.getURLResults().isEmpty()) return {};
     const auto url = fc.getURLResults()[0];
-    if (url.isLocalFile()) return url.getLocalFile();
+    if (reallyLocal (url)) return url.getLocalFile();
     auto name = androideq::displayName (uriOf (url));
     if (name.isEmpty()) name = suggestedName;
     auto f = cacheDir().getChildFile (juce::File::createLegalFileName (name));
@@ -64,7 +69,7 @@ bool commit (const juce::FileChooser& fc, const juce::File& written)
     errorText().clear();
     if (fc.getURLResults().isEmpty()) return false;
     const auto url = fc.getURLResults()[0];
-    if (url.isLocalFile()) return true;
+    if (reallyLocal (url)) return true;
     const auto err = androideq::copyToUri (written, uriOf (url));
     if (err.isNotEmpty()) { report (u8 ("Não foi possível salvar o arquivo"), err); return false; }
     return true;
