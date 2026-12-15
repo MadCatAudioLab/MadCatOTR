@@ -1111,7 +1111,6 @@ MicPanel::MicPanel()
         addAndMakeVisible (*l);
     }
     note.setFont (MadCatLookAndFeel::uiFont (11.5f));
-    setCableInstall (false, false);   // monta o texto da nota (sem o aviso do cabo)
     refreshBtn.onClick = [this] { if (onRefresh) onRefresh(); };
     refreshBtn.setTooltip (u8 ("Procura de novo os microfones e saídas do Windows (por exemplo, depois de instalar o cabo virtual)."));
     addAndMakeVisible (refreshBtn);
@@ -1276,6 +1275,7 @@ void MicPanel::paint (juce::Graphics& g)
 
 void MicPanel::resized()
 {
+    if (caps.size() < 7) return;   // ainda montando o painel
     auto a = getLocalBounds().reduced (12, 8);
     {
         auto top = a.removeFromTop (20);
