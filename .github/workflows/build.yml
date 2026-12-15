@@ -123,6 +123,23 @@ jobs:
           build\Release\cable_url_tests.exe
         shell: cmd
 
+      - name: Abrir o app (teste de fumaça)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe = "build\MadCatOTR_artefacts\Release\MadCatOTR.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) {
+            "O app fechou sozinho. Código de saída: 0x{0:X}" -f $p.ExitCode
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -match 'Application Error|Windows Error Reporting|\.NET Runtime|SideBySide' } |
+              ForEach-Object { $_.Message }
+            exit 1
+          }
+          "O app seguiu aberto por 12 s."
+          Stop-Process -Id $p.Id -Force
+
       - name: Licença do RNNoise (vai no instalador e no .zip)
         shell: pwsh
         run: |
