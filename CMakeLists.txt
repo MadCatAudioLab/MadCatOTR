@@ -136,4 +136,7 @@ target_link_libraries(MadCatOTR
 
 if(WIN32)
     target_link_libraries(MadCatOTR PRIVATE shell32 advapi32)
+    if(MSVC)
+        target_link_options(MadCatOTR PRIVATE /MAP:MadCatOTR.map)   # só para achar o lugar de uma falha pelo endereço
+    endif()
 endif()
