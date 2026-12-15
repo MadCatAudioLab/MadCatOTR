@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compilar e rodar os testes do motor de EQ e do Auto EQ
         run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -ISource Tests/EqTests.cpp Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp -o eq_tests
+          g++ -std=c++20 -O2 -Wall -Wextra -ISource Tests/EqTests.cpp Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp Source/EasyFit.cpp -o eq_tests
           ./eq_tests
           ./eq_tests --dump | python3 Tests/check_apo.py
 
