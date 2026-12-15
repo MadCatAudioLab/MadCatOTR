@@ -37,11 +37,6 @@ void openKeyboard (juce::TextEditor& te)
     juce::ignoreUnused (te);
    #endif
 }
-
-juce::TextInputTarget::VirtualKeyboardType keyboardFor (bool negative)
-{
-    return negative ? juce::TextInputTarget::textKeyboard : juce::TextInputTarget::decimalKeyboard;
-}
 }
 
 NumberField::NumberField()

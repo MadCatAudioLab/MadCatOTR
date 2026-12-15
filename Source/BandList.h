@@ -12,8 +12,6 @@ namespace fieldux
     void recolour (juce::TextEditor& te);
     // Android: garante o teclado a cada toque (o JUCE não o reabre no campo que já tem o foco).
     void openKeyboard (juce::TextEditor& te);
-    // Teclado numérico; o do Android não tem o sinal de menos, então campos negativos usam o comum.
-    juce::TextInputTarget::VirtualKeyboardType keyboardFor (bool negative);
     // Altura da tela coberta pelo teclado (0 = fechado ou fora do celular).
     int keyboardHeight();
 }
@@ -28,7 +26,7 @@ public:
     void focusGained (FocusChangeType t) override { TextEditor::focusGained (t); if (onFocusIn) onFocusIn(); }
     void mouseUp (const juce::MouseEvent& e) override { TextEditor::mouseUp (e); fieldux::openKeyboard (*this); }
     void lookAndFeelChanged() override { TextEditor::lookAndFeelChanged(); fieldux::recolour (*this); }
-    juce::TextInputTarget::VirtualKeyboardType getKeyboardType() override { return fieldux::keyboardFor (minV < 0); }
+    juce::TextInputTarget::VirtualKeyboardType getKeyboardType() override { return juce::TextInputTarget::decimalKeyboard; }
     double minV = -1e9, maxV = 1e9;
 
     bool keyPressed (const juce::KeyPress&) override;

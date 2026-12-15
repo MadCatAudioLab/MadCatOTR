@@ -23,7 +23,7 @@ public:
     std::function<void()> onCommit;
     void mouseUp (const juce::MouseEvent& e) override { TextEditor::mouseUp (e); fieldux::openKeyboard (*this); }
     void lookAndFeelChanged() override { TextEditor::lookAndFeelChanged(); fieldux::recolour (*this); }
-    juce::TextInputTarget::VirtualKeyboardType getKeyboardType() override { return fieldux::keyboardFor (false); }
+    juce::TextInputTarget::VirtualKeyboardType getKeyboardType() override { return juce::TextInputTarget::decimalKeyboard; }
 };
 
 // Rótulo pequeno em maiúsculas, como os do MadCatEQ (.nvb, .aq-t label).
