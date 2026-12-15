@@ -41,6 +41,7 @@ struct Band
     double gain = 0.0;     // dB (ignorado em LP, HP, NO, AP, BP)
     double q = 0.707;
     bool enabled = true;
+    int easy = 0;          // 0 = banda comum; senão, a região e o estilo do EasyEQ que a criaram (easyeq::tag)
 
     bool operator== (const Band&) const = default;
 };

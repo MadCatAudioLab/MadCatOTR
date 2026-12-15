@@ -2,6 +2,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
 #include <optional>
 #include "I18n.h"
 #include "AutoEqService.h"
@@ -20,6 +21,9 @@ public:
     void setOpt (double v);
     double getOpt() const;
     std::function<void()> onCommit;
+    void mouseUp (const juce::MouseEvent& e) override { TextEditor::mouseUp (e); fieldux::openKeyboard (*this); }
+    void lookAndFeelChanged() override { TextEditor::lookAndFeelChanged(); fieldux::recolour (*this); }
+    juce::TextInputTarget::VirtualKeyboardType getKeyboardType() override { return fieldux::keyboardFor (false); }
 };
 
 // Rótulo pequeno em maiúsculas, como os do MadCatEQ (.nvb, .aq-t label).
@@ -51,6 +55,21 @@ private:
     int index = 0;
 };
 
+// Opções lado a lado em que dá para não ter nenhuma: tocar na ligada desliga. Largura proporcional ao texto.
+class ChoiceRow : public juce::Component
+{
+public:
+    explicit ChoiceRow (const juce::StringArray& labels);
+    void setIndex (int i);                      // -1 = nenhuma
+    int getIndex() const { return index; }
+    std::function<void (int)> onPick;           // a opção tocada, ou -1 se era a ligada
+    void resized() override;
+
+private:
+    juce::OwnedArray<juce::TextButton> buttons;
+    int index = -1;
+};
+
 class AutoEqPanel : public juce::Component
 {
 public:
@@ -64,6 +83,7 @@ public:
     void setNv (const NvOverride& n);
     void setTargetChoice (const juce::String& tgId, const juce::String& fileName);
     void setStatus (const juce::String& s);
+    void setPresetsBlockVisible (bool v);   // celular: sem o bloco "Presets dos targets" (fica na aba Presets)
 
     AqConstraints manual() const;
     juce::String manualMode() const { return mode; }
@@ -91,36 +111,30 @@ private:
     juce::Label status;
     juce::OwnedArray<Caption> caps;
     juce::String mode = "def", fileTgName;
-    bool modeAutoSet = false, filling = false;
+    bool modeAutoSet = false, filling = false, presetsBlock = true;
     juce::Rectangle<int> leftArea, rightArea;
 };
 
+// EasyEQ: um estilo por região (ou nenhum). O toque já aplica; quem decide o que muda no EQ é a janela.
 class EasyEqPanel : public juce::Component
 {
 public:
     EasyEqPanel();
     void resized() override;
     void paint (juce::Graphics&) override;
-    void setChoice (const juce::String& area, const juce::String& option, bool rig5128, bool add);
+    void show (const std::array<int, easyfit::numAreas>& options, bool rig5128, bool add);   // -1 = região desligada
     void setInfo (const juce::String& s);
-    void setFreeInfo (const juce::String& s);
 
-    juce::String area() const;
-    juce::String option() const;
-    bool rig5128() const { return rig.getIndex() == 1; }
-    bool add() const { return addSw.getToggleState(); }
-    const targets::EzOption* currentOption() const;
-
-    std::function<void()> onChanged, onRun;
+    std::function<void (int area, int option)> onPick;   // option -1 = desligar a região
+    std::function<void (bool)> onRig, onAdd;
 
 private:
-    void fillOptions (const juce::String& keep);
-    juce::ComboBox areaBox, optBox;
+    juce::OwnedArray<ChoiceRow> choices;
+    juce::OwnedArray<juce::Label> names;
     Segmented rig { { "711", "5128" } };
-    Switch addSw { u8 ("Mantém as bandas atuais e acrescenta até 5 bandas do EasyEQ.") };
-    juce::Label info, freeInfo;
-    juce::TextButton run { u8 ("Gerar EasyEQ") };
-    juce::OwnedArray<Caption> caps;
+    Switch addSw;
+    juce::Label info;
+    Caption rigCap, addCap;
 };
 
 class IrPanel : public juce::Component
@@ -215,24 +229,38 @@ private:
 };
 
 // Janela "Parâmetros dos presets" (como a do MadCatEQ ao carregar a FR): restrições do Auto EQ dos presets
-// dos targets deste fone. OK devolve as restrições; Cancelar devolve nada.
+// dos targets deste fone. No celular ela abre no centro da tela e traz também a normalização (no Windows, a
+// normalização fica na aba Auto EQ). OK devolve os valores; Cancelar não devolve nada.
+struct PresetParams
+{
+    AqConstraints constraints;
+    NvOverride nv;
+};
+
 class PresetParamsDialog : public juce::Component
 {
 public:
-    PresetParamsDialog (const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done);
+    using Done = std::function<void (std::optional<PresetParams>)>;
+    PresetParamsDialog (const PresetParams& start, bool mobile, const juce::String& phone, Done done);
     ~PresetParamsDialog() override;
     void resized() override;
     void paint (juce::Graphics&) override;
 
-    static void show (juce::Component* parent, const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done);
+    static void show (juce::Component* parent, const PresetParams& start, bool mobile, const juce::String& phone, Done done);
 
 private:
-    void fill (const AqConstraints& c);
+    void fill (const PresetParams& p);
     void finish (bool ok);
+    void resizedMobile();
 
-    std::function<void (std::optional<AqConstraints>)> onDone;
+    const PresetParams initial;
+    const bool mobile;
+    const juce::String phone;
+    Done onDone;
     NumberField f0, f1, g0, g1, q0, q1, n;
     Switch ls, hs;
+    Segmented nvMode { { "dB", "Hz" } };
+    OptField nvDb, nvHz, nvSm, nvY;
     juce::OwnedArray<Caption> caps;
     juce::Label info;
     juce::TextButton def { u8 ("Padrão") }, cancel { u8 ("Cancelar") }, ok { "OK" };

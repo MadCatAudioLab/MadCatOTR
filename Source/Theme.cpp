@@ -131,7 +131,7 @@ void MadCatLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
     g.setColour (c);
 
     const juce::String just = b.getProperties()["align"].toString();
-    auto tr = r.reduced (juce::jmin (14.0f, r.getHeight() * 0.4f), 0);
+    auto tr = r.reduced (b.getProperties()["tight"] ? 4.0f : juce::jmin (14.0f, r.getHeight() * 0.4f), 0);
 
     if (icon.isNotEmpty())
     {

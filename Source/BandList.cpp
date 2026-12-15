@@ -9,6 +9,41 @@ static const Palette& palOf (juce::Component& c)
 
 // ---------------------------------------------------------------------------------------------
 
+namespace fieldux
+{
+void recolour (juce::TextEditor& te)
+{
+    te.applyColourToAllText (te.getLookAndFeel().findColour (juce::TextEditor::textColourId), false);
+}
+
+int keyboardHeight()
+{
+   #if JUCE_ANDROID
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) return d->keyboardInsets.getBottom();
+   #endif
+    return 0;
+}
+
+void openKeyboard (juce::TextEditor& te)
+{
+   #if JUCE_ANDROID
+    juce::Timer::callAfterDelay (350, [safe = juce::Component::SafePointer<juce::TextEditor> (&te)]
+    {
+        if (safe == nullptr || safe->isReadOnly() || ! safe->hasKeyboardFocus (true) || keyboardHeight() > 0) return;
+        safe->setReadOnly (true);    // solta e pede de novo a entrada de texto
+        safe->setReadOnly (false);
+    });
+   #else
+    juce::ignoreUnused (te);
+   #endif
+}
+
+juce::TextInputTarget::VirtualKeyboardType keyboardFor (bool negative)
+{
+    return negative ? juce::TextInputTarget::textKeyboard : juce::TextInputTarget::decimalKeyboard;
+}
+}
+
 NumberField::NumberField()
 {
     setJustification (juce::Justification::centred);
@@ -17,7 +52,7 @@ NumberField::NumberField()
     setFont (MadCatLookAndFeel::uiFont (14.0f));
     setIndents (4, 0);
     onReturnKey = [this] { commit(); };
-    onFocusLost = [this] { commit(); };
+    onFocusLost = [this] { commit(); if (! hasKeyboardFocus (true)) setHighlightedRegion ({}); };
     onEscapeKey = [this] { setValue (last, dec); };
 }
 

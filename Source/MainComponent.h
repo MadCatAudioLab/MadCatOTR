@@ -99,10 +99,21 @@ private:
     void startPresetCalc (bool force);
     void onCalcProgress();
     void runManualAutoEq();
-    void runEasyEq();
+    // EasyEQ: o toque liga, troca ou desliga o estilo de uma região, sem mexer nas outras
+    bool easyActive() const;
+    void easyPick (int area, int option);
+    void easyRequest (int area, int option);
+    void easyCommit (int area, int option, const std::vector<eq::Band>& b);
+    void easyClear (int area);
+    void easyReapply();
+    void easyCancel();
+    void easySetAdd (bool on);
+    void easyFinish();
+    void startEasyCalc();
+    void onEasyProgress();
     void loadTargetFile();
     void refreshAutoEqStatus();
-    void refreshEasyInfo();
+    void refreshEasy();
 
     // Equalizer APO
     void applyToApo();
@@ -151,6 +162,12 @@ private:
     AppState state;
     ApoBridge apo;
     PresetCalculator calc;
+    EasyCalculator easyCalc;
+    // O que estava na tela antes do EasyEQ: volta ao desligar a última região (com Somar) ou ao ligar o Somar.
+    struct EasyBase { eq::Preset work; juce::String selectedId, genName, name; };
+    std::optional<EasyBase> ezBase;
+    std::array<int, easyfit::numAreas> ezWant { -1, -1, -1, -1 };   // estilo tocado que ainda está sendo calculado
+    std::array<int, easyfit::numAreas> ezToken { 0, 0, 0, 0 };
     eq::FrCurve frDisp, tgDisp;
     juce::Image catMask, catCache;
     juce::Colour catCacheColour;
@@ -166,6 +183,10 @@ private:
     juce::TextButton frBtn, frClear;
     PhoneImageSlot imgSlot;
     PresetList presets;
+    juce::TextButton tuneBtn;   // celular: ajustes dos presets dos targets (no Windows, na aba Auto EQ)
+    void tunePresets();
+    void followKeyboard();
+    int keyboardShift = 0;
     // editor
     EqGraph graph;
     juce::TextButton csvBtn, anchorBtn, resetBtn;

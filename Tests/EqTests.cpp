@@ -2,6 +2,8 @@
 // Com o argumento --dump, imprime as respostas para conferência externa (Tests/check_apo.py).
 #include "../Source/EqCore.h"
 #include "../Source/FrCurve.h"
+#include "../Source/EasyFit.h"
+#include "../Source/Squig.h"
 
 #include <cmath>
 #include <cstdio>
@@ -124,6 +126,48 @@ int main (int argc, char** argv)
         CHECK (near (n.at (1000), 0, 1e-12));
         auto a = eq::averageFr ({ c, eq::normalizeAt (c, 1000, 80) }, "m");
         CHECK (near (a.at (1000), 80, 1e-9));
+    }
+
+    // ---- EasyEQ por região ----
+    {
+        const auto& fv = squig::fValues();
+        for (double f : fv)
+            if (f <= 6500)
+            {
+                double w = 0;
+                for (int a = 0; a < easyfit::numAreas; ++a) w += easyfit::weight (a, f);
+                CHECK (near (w, 1.0, 1e-9));   // as emendas se completam
+            }
+
+        auto bump = [] (double f, double c, double w, double g) { const double x = std::log2 (f / c) / w; return g * std::exp (-x * x); };
+        std::vector<double> fr, tg;
+        for (double f : fv)
+        {
+            fr.push_back (60 + bump (f, 120, 1.3, 6) + bump (f, 900, 0.8, -3) + bump (f, 4200, 0.2, -4));
+            tg.push_back (90 + bump (f, 30, 1.5, 7) + bump (f, 2800, 0.7, 9));
+        }
+        std::vector<double> sum = fr, want = fr;
+        for (int a = 0; a < easyfit::numAreas; ++a)
+        {
+            const auto g = easyfit::goal (fr, tg, a);
+            CHECK (g.size() == fv.size());
+            if (g.size() != fv.size()) break;
+            const auto b = easyfit::fit (fr, g);
+            CHECK (! b.empty());
+            double leak = 0;
+            for (size_t i = 0; i < fv.size(); ++i)
+            {
+                const double r = eq::responseDb (b, fv[i], 48000);
+                sum[i] += r;
+                want[i] += g[i] - fr[i];
+                if (easyfit::weight (a, fv[i]) == 0) leak = std::max (leak, std::abs (r));
+            }
+            CHECK (leak < 1.0);                // quase não mexe fora da região
+        }
+        double e = 0; int n = 0;
+        for (size_t i = 0; i < fv.size(); ++i) if (fv[i] <= 8000) { e += (sum[i] - want[i]) * (sum[i] - want[i]); ++n; }
+        CHECK (std::sqrt (e / n) < 0.35);      // as 4 somadas chegam ao alvo
+        CHECK (easyfit::fit (fr, fr).empty()); // nada a corrigir
     }
 
     if (failures == 0) std::printf ("OK\n");

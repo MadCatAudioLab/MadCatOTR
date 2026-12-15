@@ -31,7 +31,7 @@ OptField::OptField()
     setFont (MadCatLookAndFeel::uiFont (13.0f));
     setIndents (4, 0);
     onReturnKey = [this] { giveAwayKeyboardFocus(); };
-    onFocusLost = [this] { if (onCommit) onCommit(); };
+    onFocusLost = [this] { if (onCommit) onCommit(); if (! hasKeyboardFocus (true)) setHighlightedRegion ({}); };
 }
 
 void OptField::setOpt (double v)
@@ -84,6 +84,59 @@ void Segmented::resized()
     auto r = getLocalBounds();
     const int w = r.getWidth() / juce::jmax (1, buttons.size());
     for (auto* b : buttons) b->setBounds (r.removeFromLeft (w).reduced (1, 0));
+}
+
+ChoiceRow::ChoiceRow (const juce::StringArray& labels)
+{
+    for (int i = 0; i < labels.size(); ++i)
+    {
+        auto* b = buttons.add (new juce::TextButton (labels[i]));
+        b->getProperties().set ("fontSize", 12.5f);
+        b->getProperties().set ("tight", true);
+        b->onClick = [this, i] { if (onPick) onPick (index == i ? -1 : i); };
+        addAndMakeVisible (b);
+    }
+}
+
+void ChoiceRow::setIndex (int i)
+{
+    index = i;
+    for (int k = 0; k < buttons.size(); ++k) buttons[k]->setToggleState (k == i, juce::dontSendNotification);
+}
+
+void ChoiceRow::resized()
+{
+    if (buttons.isEmpty()) return;
+    constexpr float gap = 4.0f;
+    std::vector<float> w;
+    float sum = 0;
+    for (auto* b : buttons)
+    {
+        w.push_back (juce::GlyphArrangement::getStringWidth (MadCatLookAndFeel::uiFont (12.5f), b->getButtonText()) + 12.0f);
+        sum += w.back();
+    }
+    const float extra = ((float) getWidth() - gap * (float) (buttons.size() - 1) - sum) / (float) buttons.size();
+    float x = 0;
+    for (int i = 0; i < buttons.size(); ++i)
+    {
+        const float bw = w[(size_t) i] + extra;
+        buttons[i]->setBounds (juce::Rectangle<float> (x, 0, bw, (float) getHeight()).toNearestInt());
+        x += bw + gap;
+    }
+}
+
+// Normalização a partir dos campos (vazio = auto); usada na aba Auto EQ e na janela do celular.
+static NvOverride nvFrom (const Segmented& mode, const OptField& db, const OptField& hz, const OptField& smooth, const OptField& y)
+{
+    NvOverride n;
+    n.db = db.getOpt(); n.hz = hz.getOpt(); n.smooth = smooth.getOpt(); n.y = y.getOpt();
+    // o modo só vale como escolha se algum valor foi preenchido ou se o usuário mudou para Hz
+    n.mode = mode.getIndex() == 1 ? 1 : (std::isnan (n.db) && std::isnan (n.hz) ? -1 : 0);
+    if (! std::isnan (n.db)) n.db = juce::jlimit (0.0, 100.0, n.db);
+    if (! std::isnan (n.hz)) n.hz = juce::jlimit (20.0, 20000.0, n.hz);
+    if (! std::isnan (n.smooth)) n.smooth = juce::jlimit (0.0, 100.0, n.smooth);
+    if (! std::isnan (n.y)) n.y = juce::jlimit (10.0, 120.0, n.y);
+    return n;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -285,28 +338,27 @@ AqConstraints AutoEqPanel::presetsConstraints() const
     return AqConstraints::fromVar (c.toVar(), AqConstraints::presetsDefault());
 }
 
-NvOverride AutoEqPanel::nv() const
+NvOverride AutoEqPanel::nv() const { return nvFrom (nvMode, nvDb, nvHz, nvSm, nvY); }
+
+void AutoEqPanel::setPresetsBlockVisible (bool v)
 {
-    NvOverride n;
-    n.db = nvDb.getOpt(); n.hz = nvHz.getOpt(); n.smooth = nvSm.getOpt(); n.y = nvY.getOpt();
-    // o modo só vale como escolha se algum valor foi preenchido ou se o usuário mudou para Hz
-    n.mode = nvMode.getIndex() == 1 ? 1 : (std::isnan (n.db) && std::isnan (n.hz) ? -1 : 0);
-    if (! std::isnan (n.db)) n.db = juce::jlimit (0.0, 100.0, n.db);
-    if (! std::isnan (n.hz)) n.hz = juce::jlimit (20.0, 20000.0, n.hz);
-    if (! std::isnan (n.smooth)) n.smooth = juce::jlimit (0.0, 100.0, n.smooth);
-    if (! std::isnan (n.y)) n.y = juce::jlimit (10.0, 120.0, n.y);
-    return n;
+    presetsBlock = v;
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &pF0, &pF1, &pG0, &pG1, &pQ0, &pQ1, &pN, &pLs, &pHs, &nvMode,
+                                                                        &nvDb, &nvHz, &nvSm, &nvY, &nvAuto, &recalc, &status })
+        c->setVisible (v);
+    for (int i = 8; i < caps.size(); ++i) caps[i]->setVisible (v);   // os 8 primeiros são do Auto EQ com um target
+    resized();
 }
 
 void AutoEqPanel::paint (juce::Graphics& g)
 {
     panelBg (g, *this, leftArea);
-    panelBg (g, *this, rightArea);
+    if (presetsBlock) panelBg (g, *this, rightArea);
     const auto& p = palOf (*this);
     g.setColour (p.fg);
     g.setFont (MadCatLookAndFeel::uiFont (13.5f, true));
     g.drawText (u8 ("Auto EQ com um target"), leftArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
-    g.drawText (u8 ("Presets dos targets"), rightArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
+    if (presetsBlock) g.drawText (u8 ("Presets dos targets"), rightArea.reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
 }
 
 void AutoEqPanel::resized()
@@ -380,6 +432,7 @@ void AutoEqPanel::resized()
     }
 
     // ---- direita
+    if (presetsBlock)
     {
         auto a = rightArea.reduced (12, 8);
         a.removeFromTop (22);
@@ -434,122 +487,108 @@ void AutoEqPanel::resized()
 // EasyEQ
 
 EasyEqPanel::EasyEqPanel()
+    : rigCap (u8 ("Medição da FR")), addCap (u8 ("Somar"))
 {
-    int id = 1;
-    for (auto& a : targets::easyEq()) areaBox.addItem (u8 (a.name), id++);
-    areaBox.onChange = [this] { fillOptions ({}); if (onChanged) onChanged(); };
-    optBox.onChange = [this] { if (onChanged) onChanged(); };
-    rig.onChange = [this] (int) { if (onChanged) onChanged(); };
-    rig.setTooltip (u8 ("Equipamento em que a FR do seu fone foi medida.\n711: targets do AnkraMutt/Practiphile. 5128: targets do Crinacle."));
-    addSw.onClick = [this] { if (onChanged) onChanged(); };
-    run.getProperties().set ("primary", true);
-    run.getProperties().set ("bold", true);
-    run.onClick = [this] { if (onRun) onRun(); };
-    info.setFont (MadCatLookAndFeel::uiFont (12.5f));
-    freeInfo.setFont (MadCatLookAndFeel::uiFont (12.5f));
-    for (juce::Component* c : { (juce::Component*) &areaBox, (juce::Component*) &optBox, (juce::Component*) &rig,
-                                 (juce::Component*) &addSw, (juce::Component*) &info, (juce::Component*) &freeInfo, (juce::Component*) &run })
-        addAndMakeVisible (c);
-    for (auto t : { u8 ("Área"), u8 ("Estilo"), u8 ("Medição da FR"), u8 ("Somar às bandas atuais") })
-        addAndMakeVisible (caps.add (new Caption (u8 (t))));
-    areaBox.setSelectedId (1, juce::dontSendNotification);
-    fillOptions ({});
-}
-
-void EasyEqPanel::fillOptions (const juce::String& keep)
-{
-    optBox.clear (juce::dontSendNotification);
-    const int ai = juce::jmax (0, areaBox.getSelectedId() - 1);
-    const auto& a = targets::easyEq()[(size_t) ai];
-    int sel = 1;
-    for (int i = 0; i < (int) a.options.size(); ++i)
+    int area = 0;
+    for (auto& a : targets::easyEq())
     {
-        optBox.addItem (u8 (a.options[(size_t) i].name), i + 1);
-        if (a.options[(size_t) i].id == keep) sel = i + 1;
+        auto* l = names.add (new juce::Label ({}, u8 (a.name)));
+        l->setFont (MadCatLookAndFeel::uiFont (13.0f, true));
+        l->setBorderSize ({});
+        l->setMinimumHorizontalScale (0.8f);
+        addAndMakeVisible (l);
+        juce::StringArray opts;
+        for (auto& o : a.options) opts.add (u8 (o.name));
+        auto* c = choices.add (new ChoiceRow (opts));
+        c->onPick = [this, area] (int o) { if (onPick) onPick (area, o); };
+        addAndMakeVisible (c);
+        ++area;
     }
-    optBox.setSelectedId (sel, juce::dontSendNotification);
+    rig.onChange = [this] (int i) { if (onRig) onRig (i == 1); };
+    rig.setTooltip (u8 ("Equipamento em que a FR do seu fone foi medida.\n711: targets do AnkraMutt/Practiphile. 5128: targets do Crinacle."));
+    addSw.onClick = [this] { if (onAdd) onAdd (addSw.getToggleState()); };
+    addSw.setTooltip (u8 ("Desligado: o EasyEQ entra no lugar do que está na tela.\nLigado: mantém o preset ou as suas bandas e corrige por cima."));
+    info.setFont (MadCatLookAndFeel::uiFont (12.0f));
+    info.setBorderSize ({});
+    info.setJustificationType (juce::Justification::centredLeft);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &rig, &addSw, &info, &rigCap, &addCap }) addAndMakeVisible (c);
+    show ({ -1, -1, -1, -1 }, false, false);
 }
 
-void EasyEqPanel::setChoice (const juce::String& area, const juce::String& option, bool r5128, bool add)
+void EasyEqPanel::show (const std::array<int, easyfit::numAreas>& options, bool r5128, bool add)
 {
-    const auto& L = targets::easyEq();
-    for (int i = 0; i < (int) L.size(); ++i)
-        if (L[(size_t) i].id == area) areaBox.setSelectedId (i + 1, juce::dontSendNotification);
-    fillOptions (option);
+    for (int i = 0; i < choices.size(); ++i)
+    {
+        const int o = options[(size_t) i];
+        choices[i]->setIndex (o);
+        names[i]->setAlpha (o >= 0 ? 1.0f : 0.55f);
+    }
     rig.setIndex (r5128 ? 1 : 0);
     addSw.setToggleState (add, juce::dontSendNotification);
 }
 
-juce::String EasyEqPanel::area() const
-{
-    return targets::easyEq()[(size_t) juce::jmax (0, areaBox.getSelectedId() - 1)].id;
-}
-
-const targets::EzOption* EasyEqPanel::currentOption() const
-{
-    const auto& a = targets::easyEq()[(size_t) juce::jmax (0, areaBox.getSelectedId() - 1)];
-    const int i = optBox.getSelectedId() - 1;
-    return juce::isPositiveAndBelow (i, (int) a.options.size()) ? &a.options[(size_t) i] : nullptr;
-}
-
-juce::String EasyEqPanel::option() const
-{
-    auto* o = currentOption();
-    return o != nullptr ? o->id : juce::String();
-}
-
 void EasyEqPanel::setInfo (const juce::String& s) { info.setText (s, juce::dontSendNotification); }
-void EasyEqPanel::setFreeInfo (const juce::String& s) { freeInfo.setText (s, juce::dontSendNotification); }
 
 void EasyEqPanel::paint (juce::Graphics& g)
 {
     panelBg (g, *this, getLocalBounds());
+    if (getWidth() < 560) return;   // celular: a aba já diz o nome
     g.setColour (palOf (*this).fg);
     g.setFont (MadCatLookAndFeel::uiFont (13.5f, true));
-    g.drawText ("EasyEQ", getLocalBounds().reduced (12, 8).removeFromTop (18), juce::Justification::centredLeft);
+    const auto head = getLocalBounds().reduced (12, 8).removeFromTop (18);
+    g.drawText ("EasyEQ", head, juce::Justification::centredLeft);
     g.setColour (palOf (*this).mut);
     g.setFont (MadCatLookAndFeel::uiFont (12.0f));
-    g.drawText (u8 ("Escolha a região e o estilo: o app usa um target e uma faixa prontos e corrige só aquela região (ideia do squig.link do AnkraMutt)."),
-                getLocalBounds().reduced (12, 8).removeFromTop (18).withTrimmedLeft (70), juce::Justification::centredLeft, true);
+    g.drawText (u8 ("Um clique liga o estilo da região; outro clique desliga. Região desligada fica como está."),
+                head.withTrimmedLeft (70), juce::Justification::centredLeft, true);
 }
 
 void EasyEqPanel::resized()
 {
     auto a = getLocalBounds().reduced (12, 8);
-    a.removeFromTop (26);
-    if (a.getWidth() < 520)   // celular: duas linhas de dois campos
+    const bool wide = getWidth() >= 560;
+    if (wide) a.removeFromTop (26);
+    auto left = wide ? a.removeFromLeft (a.getWidth() * 62 / 100) : a;
+
+    auto hz = [] (double f) { return f >= 1000 ? juce::String (f / 1000.0) + " kHz" : juce::String (f) + " Hz"; };
+    for (int i = 0; i < choices.size(); ++i)
     {
-        const int w2 = (a.getWidth() - 10) / 2;
-        auto row = a.removeFromTop (14);
-        caps[0]->setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10); caps[1]->setBounds (row);
-        row = a.removeFromTop (30);
-        areaBox.setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10); optBox.setBounds (row);
+        auto r = left.removeFromTop (wide ? 28 : 34);
+        left.removeFromTop (6);
+        const auto name = u8 (targets::easyEq()[(size_t) i].name);
+        names[i]->setText (wide ? name + "   " + hz (easyfit::edges[i]) + u8 ("–") + hz (easyfit::edges[i + 1]) : name, juce::dontSendNotification);
+        names[i]->setBounds (r.removeFromLeft (wide ? 160 : 58));
+        choices[i]->setBounds (r);
+    }
+
+    if (wide)
+    {
+        a.removeFromLeft (24);
+        rigCap.setText (u8 ("Medição da FR"), juce::dontSendNotification);
+        addCap.setText (u8 ("Somar ao que está na tela"), juce::dontSendNotification);
+        rigCap.setBounds (a.removeFromTop (14));
+        rig.setBounds (a.removeFromTop (28).removeFromLeft (150));
         a.removeFromTop (8);
-        row = a.removeFromTop (14);
-        caps[2]->setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10); caps[3]->setBounds (row);
-        row = a.removeFromTop (30);
-        rig.setBounds (row.removeFromLeft (w2)); row.removeFromLeft (10);
-        addSw.setBounds (row.removeFromLeft (50)); row.removeFromLeft (4);
-        freeInfo.setBounds (row);
+        auto r = a.removeFromTop (26);
+        addSw.setBounds (r.removeFromLeft (46));
+        r.removeFromLeft (4);
+        addCap.setBounds (r);
         a.removeFromTop (8);
-        info.setBounds (a.removeFromTop (36));
-        a.removeFromTop (8);
-        run.setBounds (a.removeFromTop (34));
+        info.setBounds (a.removeFromTop (34));
         return;
     }
-    auto row = a.removeFromTop (14);
-    const int w = (row.getWidth() - 30) / 4;
-    for (int i = 0; i < 4; ++i) { caps[i]->setBounds (row.removeFromLeft (w)); row.removeFromLeft (10); }
-    row = a.removeFromTop (30);
-    areaBox.setBounds (row.removeFromLeft (w)); row.removeFromLeft (10);
-    optBox.setBounds (row.removeFromLeft (w)); row.removeFromLeft (10);
-    rig.setBounds (row.removeFromLeft (juce::jmin (w, 140))); row.removeFromLeft (w - juce::jmin (w, 140) + 10);
-    addSw.setBounds (row.removeFromLeft (60));
-    freeInfo.setBounds (row);
-    a.removeFromTop (8);
-    info.setBounds (a.removeFromTop (22));
-    a.removeFromTop (8);
-    run.setBounds (a.removeFromTop (34).removeFromLeft (juce::jmin (a.getWidth(), 360)));
+    left.removeFromTop (2);
+    auto r = left.removeFromTop (28);
+    rigCap.setText (u8 ("Medição"), juce::dontSendNotification);
+    addCap.setText (u8 ("Somar"), juce::dontSendNotification);
+    rigCap.setBounds (r.removeFromLeft (58));
+    rig.setBounds (r.removeFromLeft (110));
+    r.removeFromLeft (24);
+    addSw.setBounds (r.removeFromLeft (46));
+    r.removeFromLeft (4);
+    addCap.setBounds (r);
+    left.removeFromTop (6);
+    info.setBounds (left.removeFromTop (32));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -799,29 +838,62 @@ void IrPanel::resized()
 
 // ---------------------------------------------------------------------------------------------
 
-PresetParamsDialog::PresetParamsDialog (const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done)
-    : onDone (std::move (done))
+// Celular: escurece a tela e põe a janela no centro (uma janela do sistema abria fora do lugar).
+class CentreOverlay : public juce::Component
 {
-    for (auto t : { "Frequência (Hz)", "Ganho (dB)", "Q", "Bandas", "LSQ", "HSQ", "Mín.", "Máx." })
-        addAndMakeVisible (caps.add (new Caption (u8 (t))));
+public:
+    CentreOverlay (juce::Component& parent, PresetParamsDialog* c) : content (c)
+    {
+        addAndMakeVisible (*content);
+        parent.addAndMakeVisible (this);
+        parentSizeChanged();
+        toFront (false);   // sem dar foco a um campo: no celular o teclado subiria
+    }
+
+    // some no próximo ciclo: quem chama ainda está dentro de um botão da janela
+    void dismiss()
+    {
+        setVisible (false);
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<CentreOverlay> (this)] { delete safe.getComponent(); });
+    }
+
+    void parentSizeChanged() override { if (auto* p = getParentComponent()) setBounds (p->getLocalBounds()); }
+    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black.withAlpha (0.62f)); }
+    void resized() override { content->setBounds (getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 24, 420), 408)); }
+
+private:
+    std::unique_ptr<PresetParamsDialog> content;
+};
+
+PresetParamsDialog::PresetParamsDialog (const PresetParams& start, bool isMobile, const juce::String& phoneName, Done done)
+    : initial (start), mobile (isMobile), phone (phoneName), onDone (std::move (done))
+{
+    for (auto t : { "Frequência (Hz)", "Ganho (dB)", "Q", "Bandas", "LSQ", "HSQ", "Mín.", "Máx.", "Normalizar", "dB", "Hz", "Suav.", "Eixo Y" })
+        caps.add (new Caption (u8 (t)));
+    for (int i = 0; i < (mobile ? caps.size() : 8); ++i) addAndMakeVisible (caps[i]);
     setupNum (n, 1, 20, 1);
     for (auto* f : { &f0, &f1 }) setupNum (*f, 20, 20000, 10);
     for (auto* f : { &g0, &g1 }) setupNum (*f, -40, 40, 0.5);
     for (auto* f : { &q0, &q1 }) setupNum (*f, 0.1, 10, 0.1);
     for (auto* f : { &f0, &f1, &g0, &g1, &q0, &q1, &n }) addAndMakeVisible (f);
     for (auto* s : { &ls, &hs }) addAndMakeVisible (s);
-    info.setText (u8 ("Restrições do Auto EQ dos presets dos targets deste fone. O Auto EQ do squiglink cria bandas PK; ")
-                  + u8 ("LSQ e HSQ liberam shelves. Normalização e suavização ficam na aba Auto EQ."), juce::dontSendNotification);
-    info.setFont (MadCatLookAndFeel::uiFont (12.5f));
+    if (mobile)
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &nvMode, &nvDb, &nvHz, &nvSm, &nvY }) addAndMakeVisible (c);
+    info.setText (mobile ? u8 ("Valem para os presets de todos os targets deste fone. Vazio na normalização = automático.")
+                         : u8 ("Restrições do Auto EQ dos presets dos targets deste fone. O Auto EQ do squiglink cria bandas PK; ")
+                               + u8 ("LSQ e HSQ liberam shelves. Normalização e suavização ficam na aba Auto EQ."), juce::dontSendNotification);
+    info.setFont (MadCatLookAndFeel::uiFont (mobile ? 12.0f : 12.5f));
+    if (mobile) { info.setBorderSize ({}); info.setMinimumHorizontalScale (1.0f); }
     addAndMakeVisible (info);
     ok.getProperties().set ("primary", true);
     ok.getProperties().set ("bold", true);
-    def.onClick = [this] { fill (AqConstraints::presetsDefault()); };
+    if (mobile) ok.setButtonText (u8 ("Calcular"));
+    def.onClick = [this] { fill ({ AqConstraints::presetsDefault(), {} }); };
     cancel.onClick = [this] { finish (false); };
     ok.onClick = [this] { finish (true); };
     for (auto* b : { &def, &cancel, &ok }) addAndMakeVisible (b);
     fill (start);
-    setSize (460, 300);
+    if (! mobile) setSize (460, 300);
 }
 
 PresetParamsDialog::~PresetParamsDialog()
@@ -834,20 +906,23 @@ PresetParamsDialog::~PresetParamsDialog()
     }
 }
 
-void PresetParamsDialog::fill (const AqConstraints& c)
+void PresetParamsDialog::fill (const PresetParams& p)
 {
+    const auto& c = p.constraints;
     f0.setValue (c.f0, 0); f1.setValue (c.f1, 0);
     g0.setValue (c.g0, 1); g1.setValue (c.g1, 1);
     q0.setValue (c.q0, 2); q1.setValue (c.q1, 2);
     n.setValue (c.bands, 0);
     ls.setToggleState (c.lsq, juce::dontSendNotification);
     hs.setToggleState (c.hsq, juce::dontSendNotification);
+    nvMode.setIndex (p.nv.mode == 1 ? 1 : 0);
+    nvDb.setOpt (p.nv.db); nvHz.setOpt (p.nv.hz); nvSm.setOpt (p.nv.smooth); nvY.setOpt (p.nv.y);
 }
 
 void PresetParamsDialog::finish (bool accepted)
 {
     if (finished) return;
-    std::optional<AqConstraints> r;
+    std::optional<PresetParams> r;
     if (accepted)
     {
         AqConstraints c;
@@ -857,21 +932,85 @@ void PresetParamsDialog::finish (bool accepted)
         c.lsq = ls.getToggleState(); c.hsq = hs.getToggleState();
         c.bands = juce::jlimit (1, 20, n.getText().getIntValue());
         if (std::abs (c.f0 - c.f1) < 1e-9 || std::abs (c.q0 - c.q1) < 1e-9) return;   // mín. = máx.: não aceita
-        r = AqConstraints::fromVar (c.toVar(), AqConstraints::presetsDefault());
+        r = PresetParams { AqConstraints::fromVar (c.toVar(), AqConstraints::presetsDefault()),
+                           mobile ? nvFrom (nvMode, nvDb, nvHz, nvSm, nvY) : initial.nv };
     }
     finished = true;
     auto cb = onDone;
-    if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->exitModalState (0);
+    if (auto* o = dynamic_cast<CentreOverlay*> (getParentComponent())) o->dismiss();
+    else if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->exitModalState (0);
     if (cb) cb (r);
 }
 
 void PresetParamsDialog::paint (juce::Graphics& g)
 {
-    g.fillAll (palOf (*this).bg);
+    const auto& p = palOf (*this);
+    if (! mobile) { g.fillAll (p.bg); return; }
+    g.setColour (p.bg);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 16.0f);
+    g.setColour (p.bd);
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 16.0f, 1.0f);
+    auto t = getLocalBounds().reduced (16, 14);
+    g.setColour (p.fg);
+    g.setFont (MadCatLookAndFeel::uiFont (17.0f, true));
+    g.drawText (u8 ("Predefinições dos targets"), t.removeFromTop (22), juce::Justification::centredLeft);
+    g.setColour (p.mut);
+    g.setFont (MadCatLookAndFeel::uiFont (12.5f));
+    g.drawText (u8 ("Fone: ") + phone, t.removeFromTop (20), juce::Justification::centredLeft, true);
+}
+
+void PresetParamsDialog::resizedMobile()
+{
+    auto a = getLocalBounds().reduced (16, 14);
+    a.removeFromTop (46);
+    const int capW = 100, rowH = 34, colW = (a.getWidth() - capW - 8) / 2;
+    auto head = a.removeFromTop (16);
+    head.removeFromLeft (capW);
+    caps[6]->setBounds (head.removeFromLeft (colW)); head.removeFromLeft (8);
+    caps[7]->setBounds (head);
+    auto row = [&] (Caption* cap, NumberField& lo, NumberField& hi)
+    {
+        auto r = a.removeFromTop (rowH);
+        cap->setBounds (r.removeFromLeft (capW));
+        lo.setBounds (r.removeFromLeft (colW)); r.removeFromLeft (8);
+        hi.setBounds (r);
+        a.removeFromTop (6);
+    };
+    row (caps[0], f0, f1);
+    row (caps[1], g0, g1);
+    row (caps[2], q0, q1);
+
+    auto r = a.removeFromTop (rowH);
+    caps[3]->setBounds (r.removeFromLeft (46)); n.setBounds (r.removeFromLeft (50));
+    auto l = r.removeFromLeft (r.getWidth() / 2);
+    l.removeFromLeft (16); r.removeFromLeft (16);
+    caps[4]->setBounds (l.removeFromLeft (28)); ls.setBounds (l.removeFromLeft (46));
+    caps[5]->setBounds (r.removeFromLeft (28)); hs.setBounds (r.removeFromLeft (46));
+    a.removeFromTop (6);
+
+    auto c = a.removeFromTop (14);
+    r = a.removeFromTop (30);
+    const int segW = 84, w = (r.getWidth() - segW - 4 * 6) / 4;
+    caps[8]->setBounds (c.removeFromLeft (segW)); c.removeFromLeft (6);
+    nvMode.setBounds (r.removeFromLeft (segW)); r.removeFromLeft (6);
+    OptField* fields[] = { &nvDb, &nvHz, &nvSm, &nvY };
+    for (int i = 0; i < 4; ++i)
+    {
+        caps[9 + i]->setBounds (c.removeFromLeft (w)); c.removeFromLeft (6);
+        fields[i]->setBounds (r.removeFromLeft (w)); r.removeFromLeft (6);
+    }
+
+    auto btns = a.removeFromBottom (38);
+    def.setBounds (btns.removeFromLeft (84)); btns.removeFromLeft (6);
+    ok.setBounds (btns.removeFromRight (100)); btns.removeFromRight (6);
+    cancel.setBounds (btns);
+    a.removeFromTop (6);
+    info.setBounds (a.removeFromTop (32));
 }
 
 void PresetParamsDialog::resized()
 {
+    if (mobile) { resizedMobile(); return; }
     auto a = getLocalBounds().reduced (16, 12);
     const int rowH = 30, capW = 120, colW = 100;
     int c = 0;
@@ -904,9 +1043,10 @@ void PresetParamsDialog::resized()
     info.setBounds (a);
 }
 
-void PresetParamsDialog::show (juce::Component* parent, const AqConstraints& start, std::function<void (std::optional<AqConstraints>)> done)
+void PresetParamsDialog::show (juce::Component* parent, const PresetParams& start, bool mobile, const juce::String& phone, Done done)
 {
-    auto* content = new PresetParamsDialog (start, done);
+    auto* content = new PresetParamsDialog (start, mobile, phone, std::move (done));
+    if (mobile) { new CentreOverlay (*parent, content); return; }   // a janela se apaga sozinha ao fechar
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (content);
     o.dialogTitle = u8 ("Parâmetros dos presets");

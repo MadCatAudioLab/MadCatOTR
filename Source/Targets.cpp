@@ -127,19 +127,19 @@ const std::vector<EzArea>& easyEq()
 {
     static const std::vector<EzArea> list = {
         { "subs", "Subs", {
-            { "deep", "Profundo", "ank", "Bassy Warm", "cri", "Harman IE 2019", 20, 100 },
-            { "flat", "Plano", "prc", "Crinacle", "cri", "5128 DF", 20, 150 } } },
+            { "deep", "Profundo", "ank", "Bassy Warm", "cri", "Harman IE 2019" },
+            { "flat", "Plano", "prc", "Crinacle", "cri", "5128 DF" } } },
         { "bass", "Grave", {
-            { "lean", "Enxuto", "prc", "Crinacle", "cri", "PopAvg DF JM-1", 20, "norm" },
-            { "regular", "Regular", "ank", "Bass Boosted Neutral", "cri", "IEF Preference 2025", 20, "norm" },
-            { "heavy", "Pesado", "prc", "Harman", "cri", "Harman 2025 MoA Average", 20, 250 } } },
+            { "lean", "Enxuto", "prc", "Crinacle", "cri", "PopAvg DF JM-1" },
+            { "regular", "Regular", "ank", "Bass Boosted Neutral", "cri", "IEF Preference 2025" },
+            { "heavy", "Pesado", "prc", "Harman", "cri", "Harman 2025 MoA Average" } } },
         { "mid", u8 ("M\xc3\xa9" "dios"), {
-            { "warm", "Quente", "ank", u8 ("\xe2\x88\x86 JM-1 for 711 - 10dB Tilt"), "cri", "LMG 0.6", 150, 2000 },
-            { "clean", "Limpo", "ank", "Neutral", "cri", "5128 DF", 100, 3000 } } },
+            { "warm", "Quente", "ank", u8 ("\xe2\x88\x86 JM-1 for 711 - 10dB Tilt"), "cri", "LMG 0.6" },
+            { "clean", "Limpo", "ank", "Neutral", "cri", "5128 DF" } } },
         { "voc", "Vozes", {
-            { "clear", "Claras", "prc", "Etymotic", "cri", "PopAvg DF Headphones.com", "norm", 8000 },
-            { "recessed", "Recuadas", "ank", "Bassy Warm", "cri", "Harman 2025 MoA Average", 250, 6000 },
-            { "texturized", "Texturizadas", "prc", "Sonarworks", "cri", "SoundGuys", "norm", 8000 } } },
+            { "clear", "Claras", "prc", "Etymotic", "cri", "PopAvg DF Headphones.com" },
+            { "recessed", "Recuadas", "ank", "Bassy Warm", "cri", "Harman 2025 MoA Average" },
+            { "texturized", "Texturizadas", "prc", "Sonarworks", "cri", "SoundGuys" } } },
     };
     return list;
 }

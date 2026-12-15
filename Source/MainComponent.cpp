@@ -289,6 +289,7 @@ MainComponent::MainComponent()
     roundIcon (resetBtn, "undo", u8 ("Reset: bandas zeradas (flat) e preamp 0 dB. A âncora volta ao original."));
     resetBtn.onClick = [this]
     {
+        easyCancel();
         auto flat = store::builtIns().front().preset;
         state.work.bands = flat.bands;
         state.work.graphic.clear();
@@ -333,7 +334,7 @@ MainComponent::MainComponent()
     tabRoom.setTooltip (u8 ("Simulação de monitores: ouça o fone como duas caixas de som em uma sala real."));
     tabAuto.setTooltip (u8 ("Auto EQ (o mesmo do squiglink): gera bandas a partir da FR do fone e de um target.\n")
                             + u8 ("Também ajusta as restrições e a normalização dos presets dos targets."));
-    tabEasy.setTooltip (u8 ("EasyEQ: escolha a região e o estilo; o app corrige só aquela região."));
+    tabEasy.setTooltip (u8 ("EasyEQ: escolha o estilo de cada região; o clique já aplica, e outro clique desliga."));
     tabIr.setTooltip (u8 ("Respostas ao impulso (.wav) aplicadas pelo Equalizer APO antes do EQ."));
     tabPresets.getProperties().set ("bold", true);
     tabPresets.onClick = [this] { setTab ("presets"); };
@@ -400,20 +401,15 @@ MainComponent::MainComponent()
         if (state.fr.empty()) { toast (u8 ("Carregue a FR do seu fone primeiro."), true); return; }
         startPresetCalc (true);
     };
+    autoPanel.setPresetsBlockVisible (! kMobile);
     addChildComponent (autoPanel);
+    tuneBtn.onClick = [this] { tunePresets(); };
+    addChildComponent (tuneBtn);
 
     // EasyEQ
-    easyPanel.setChoice (state.ezArea, state.ezOption, state.ez5128, state.ezAdd);
-    easyPanel.onChanged = [this]
-    {
-        state.ezArea = easyPanel.area();
-        state.ezOption = easyPanel.option();
-        state.ez5128 = easyPanel.rig5128();
-        state.ezAdd = easyPanel.add();
-        refreshEasyInfo();
-        savePending = true;
-    };
-    easyPanel.onRun = [this] { runEasyEq(); };
+    easyPanel.onPick = [this] (int area, int option) { easyPick (area, option); };
+    easyPanel.onRig = [this] (bool r5128) { state.ez5128 = r5128; savePending = true; easyReapply(); refreshEasy(); };
+    easyPanel.onAdd = [this] (bool on) { easySetAdd (on); };
     addChildComponent (easyPanel);
 
     // IR
@@ -476,6 +472,7 @@ MainComponent::MainComponent()
     addChildComponent (busyLbl);
 
     calc.onProgress = [this] { onCalcProgress(); };
+    easyCalc.onProgress = [this] { onEasyProgress(); };
 
     juce::Desktop::getInstance().addDarkModeSettingListener (this);
     applyTheme();
@@ -491,6 +488,15 @@ MainComponent::MainComponent()
         }
         else
             startPresetCalc (true);
+
+        const auto ezSig = EasyCalculator::makeSignature (state.fr);
+        if (ezSig == state.ezCacheSig && ! state.ezCache.empty())
+        {
+            easyCalc.results = state.ezCache;
+            easyCalc.signature = ezSig;
+        }
+        else
+            startEasyCalc();
     }
     refreshFrDisplay();
 
@@ -508,7 +514,7 @@ MainComponent::MainComponent()
     refreshPreamp();
     refreshWaveletBar();
     refreshAutoEqStatus();
-    refreshEasyInfo();
+    refreshEasy();
     apo.refresh();
     refreshApoUi();
     applyPending = true;
@@ -522,6 +528,7 @@ MainComponent::~MainComponent()
     filepick::onError() = nullptr;
     stopTimer();
     calc.stop();
+    easyCalc.stop();
     saveNow();
     juce::Desktop::getInstance().removeDarkModeSettingListener (this);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -585,6 +592,7 @@ void MainComponent::workChanged (bool structural)
     graph.repaint();
     refreshTitle();
     refreshPreamp();
+    refreshEasy();
     applyPending = true;
     savePending = true;
     lastChangeMs = juce::Time::getMillisecondCounter();
@@ -613,6 +621,7 @@ void MainComponent::toggleAnchor()
     const auto p = findPreset (state.selectedId);
     if (! p) return;
     const juce::ScopedValueSetter<bool> applying (anchorApplying, true);
+    easyCancel();
     if (! anchorOn)
     {
         anchorEdit = state.work;
@@ -640,6 +649,7 @@ void MainComponent::selectPreset (const juce::String& id)
 {
     const auto p = findPreset (id);
     if (! p) return;
+    easyCancel();
     state.selectedId = id;
     genName.clear();
     state.work = p->preset;
@@ -748,12 +758,14 @@ void MainComponent::refreshPreamp()
         clipLbl.setText ({}, juce::dontSendNotification);
     else if (peak > 0.05)
     {
-        clipLbl.setText (u8 ("Pico +") + juce::String (peak, 1) + u8 (" dB: pode clipar (use Auto)"), juce::dontSendNotification);
+        clipLbl.setText (u8 ("Pico +") + juce::String (peak, 1) + (kMobile ? u8 (" dB: clipa") : u8 (" dB: pode clipar (use Auto)")), juce::dontSendNotification);
         clipLbl.setColour (juce::Label::textColourId, pal.warn);
     }
     else
     {
-        clipLbl.setText (u8 ("Sem clipping (pico ") + juce::String (peak, 1) + " dB)", juce::dontSendNotification);
+        // celular: texto curto, para não cair em cima da legenda do gráfico
+        const auto pk = juce::String (std::abs (peak) < 0.05 ? 0.0 : peak, 1);
+        clipLbl.setText (kMobile ? u8 ("Pico ") + pk + " dB" : u8 ("Sem clipping (pico ") + pk + " dB)", juce::dontSendNotification);
         clipLbl.setColour (juce::Label::textColourId, pal.mut);
     }
 }
@@ -778,6 +790,7 @@ void MainComponent::setTab (const juce::String& t)
     for (juce::Component* c : { (juce::Component*) &presets, (juce::Component*) &frBtn, (juce::Component*) &imgSlot })
         c->setVisible (! compact || state.tab == "presets");
     frClear.setVisible (! state.fr.empty() && (! compact || state.tab == "presets"));
+    tuneBtn.setVisible (kMobile && ! state.fr.empty() && state.tab == "presets");
     refreshWaveletBar();
     refreshTargetOverlay();
     savePending = true;
@@ -805,6 +818,7 @@ void MainComponent::addBand (double fc, double gain)
 
 void MainComponent::applyGenerated (const eq::Preset& p, const juce::String& message)
 {
+    easyCancel();
     state.work = p;
     state.selectedId.clear();
     genName = u8 (p.name);
@@ -913,6 +927,24 @@ void MainComponent::refreshAutoEqStatus()
             s << u8 (" (restrições mudaram: recalcule)");
     }
     autoPanel.setStatus (s);
+    tuneBtn.setButtonText (calc.running() ? s : u8 ("Ajustar predefinições dos targets"));
+}
+
+// Celular: a mesma janela que abre ao carregar a FR, para mudar os ajustes depois.
+void MainComponent::tunePresets()
+{
+    PresetParamsDialog::show (this, { state.aqPresets, state.nvo }, kMobile, state.fr.name,
+                              [safe = juce::Component::SafePointer<MainComponent> (this)] (std::optional<PresetParams> p)
+    {
+        if (safe == nullptr || ! p) return;
+        safe->state.aqPresets = p->constraints;
+        safe->state.nvo = p->nv;
+        safe->autoPanel.setPresetsConstraints (p->constraints);
+        safe->autoPanel.setNv (p->nv);
+        safe->refreshFrDisplay();
+        safe->startPresetCalc (true);
+        safe->savePending = true;
+    });
 }
 
 void MainComponent::setBusy (const juce::String& text)
@@ -950,49 +982,255 @@ void MainComponent::runManualAutoEq()
     });
 }
 
-void MainComponent::runEasyEq()
-{
-    const auto* o = easyPanel.currentOption();
-    if (o == nullptr) return;
-    if (state.fr.empty()) { toast (u8 ("Carregue a FR do seu fone primeiro."), true); return; }
+// ---------------------------------------------------------------------------------------------
+// EasyEQ
 
-    setBusy (u8 ("Gerando EasyEQ…"));
-    auto fr = state.fr;
-    auto opt = *o;
-    const bool r5 = easyPanel.rig5128(), add = easyPanel.add();
-    auto base = state.work.bands;
-    const auto areaName = [&]
+static bool isFlat (const std::vector<eq::Band>& bands)
+{
+    return std::none_of (bands.begin(), bands.end(), [] (auto& b) { return b.enabled && (! eq::typeHasGain (b.type) || std::abs (b.gain) >= 0.05); });
+}
+
+static std::vector<eq::Band> plainBands (const std::vector<eq::Band>& bands)   // sem as do EasyEQ
+{
+    std::vector<eq::Band> out;
+    for (auto& b : bands) if (b.easy == 0) out.push_back (b);
+    return out;
+}
+
+bool MainComponent::easyActive() const
+{
+    return std::any_of (state.work.bands.begin(), state.work.bands.end(), [] (auto& b) { return b.easy != 0; });
+}
+
+void MainComponent::easyCancel()
+{
+    for (auto& t : ezToken) ++t;
+    ezWant.fill (-1);
+}
+
+void MainComponent::easyPick (int area, int option)
+{
+    if (option < 0) { easyClear (area); return; }
+    if (state.fr.empty()) { toast (u8 ("Carregue a FR do seu fone primeiro."), true); refreshEasy(); return; }
+    easyRequest (area, option);
+    refreshEasy();
+}
+
+// Sem nada por baixo, usa o estilo já calculado. Com Somar sobre um EQ, calcula a partir da FR já equalizada por ele.
+void MainComponent::easyRequest (int area, int option)
+{
+    const auto a = (size_t) area;
+    const int token = ++ezToken[a];
+    ezWant[a] = option;
+
+    eq::Preset under;
+    under.bands = plainBands (state.work.bands);
+    under.graphic = state.work.graphic;
+    if (! state.ezAdd || (isFlat (under.bands) && under.graphic.empty()))
     {
-        for (auto& a : targets::easyEq()) if (a.id == easyPanel.area()) return u8 (a.name);
-        return juce::String();
-    }();
-    const auto baseName = genName.isNotEmpty() ? genName : u8 (state.work.name);
-    juce::Thread::launch ([safe = juce::Component::SafePointer<MainComponent> (this), fr, opt, r5, add, base, areaName, baseName]
+        const auto it = easyCalc.results.find (easyeq::key (state.ez5128, area, option));
+        if (it != easyCalc.results.end()) { const auto b = it->second; easyCommit (area, option, b); }
+        else if (! easyCalc.running()) startEasyCalc();   // o resultado chega por onEasyProgress
+        return;
+    }
+
+    auto grid = state.fr.grid;
+    const auto& fv = squig::fValues();
+    for (size_t i = 0; i < grid.size(); ++i) grid[i] += eq::presetResponseDb (under, fv[i], 48000.0);
+    juce::Thread::launch ([safe = juce::Component::SafePointer<MainComponent> (this), grid, r5 = state.ez5128, area, option, token]
     {
-        juce::String info, err;
-        auto p = autoeqx::easy (fr, opt, r5, base, add, info, err);
-        const auto label = areaName + " " + u8 (opt.name);
-        p.name = (add ? baseName.replace ("EasyEQ ", "") + " + " + label : "EasyEQ " + label).toStdString();
-        juce::MessageManager::callAsync ([safe, p, err, info, label]
+        juce::String err;
+        auto b = easyeq::compute (grid, r5, area, option, err);
+        juce::MessageManager::callAsync ([safe, b, err, area, option, token]
         {
-            if (safe == nullptr) return;
-            safe->setBusy ({});
-            if (err.isNotEmpty()) { safe->toast (err, true); return; }
-            safe->applyGenerated (p, u8 ("EasyEQ na tela: ") + label + " (" + info + u8 ("). Use Salvar para guardar."));
+            if (safe == nullptr || safe->ezToken[(size_t) area] != token) return;
+            if (err.isNotEmpty()) { safe->ezWant[(size_t) area] = -1; safe->toast (err, true); safe->refreshEasy(); return; }
+            safe->easyCommit (area, option, b);
         });
     });
 }
 
-void MainComponent::refreshEasyInfo()
+void MainComponent::easyCommit (int area, int option, const std::vector<eq::Band>& add)
 {
-    const auto* o = easyPanel.currentOption();
-    if (o == nullptr) return;
-    auto hz = [] (const juce::var& v) { return v.toString() == "norm" ? juce::String ("norm") : (double) v >= 1000 ? juce::String ((double) v / 1000.0) + " kHz" : v.toString() + " Hz"; };
-    juce::String s = "Target: " + (easyPanel.rig5128() ? o->t5128 : o->t711) + u8 ("  ·  ") + hz (o->r0) + u8 (" – ") + hz (o->r1);
-    if (state.fr.empty()) s << u8 ("  ·  Carregue a FR do seu fone para usar o EasyEQ.");
+    ezWant[(size_t) area] = -1;
+    auto& w = state.work;
+    if (add.empty())
+    {
+        easyClear (area);
+        toast (easyeq::label (area, option) + u8 (": o seu fone já está nesse alvo."));
+        return;
+    }
+    if (! easyActive())
+    {
+        const auto p = findPreset (state.selectedId);
+        EasyBase b { w, state.selectedId, genName, p ? u8 (p->preset.name) : genName.isNotEmpty() ? genName : u8 (w.name) };
+        const bool keep = state.ezAdd && ! (isFlat (w.bands) && w.graphic.empty());
+        state.ezBaseName = keep ? b.name : juce::String();
+        ezBase = std::move (b);
+        if (! keep) { w.bands.clear(); w.graphic.clear(); }
+        state.selectedId.clear();   // vira um EQ novo: o Salvar não pode gravar por cima do preset
+    }
+    std::erase_if (w.bands, [area] (auto& b) { return easyeq::areaOf (b.easy) == area; });
+    w.bands.insert (w.bands.end(), add.begin(), add.end());
+    easyFinish();
+}
+
+void MainComponent::easyClear (int area)
+{
+    ++ezToken[(size_t) area];
+    ezWant[(size_t) area] = -1;
+    if (std::erase_if (state.work.bands, [area] (auto& b) { return easyeq::areaOf (b.easy) == area; }) > 0) easyFinish();
+    else refreshEasy();
+}
+
+// Depois de ligar ou desligar regiões: preamp, nome e, se não sobrou nenhuma, o que havia antes.
+void MainComponent::easyFinish()
+{
+    auto& w = state.work;
+    if (! easyActive())
+    {
+        if (state.selectedId.isEmpty())
+        {
+            if (state.ezAdd && ezBase && w.bands == plainBands (ezBase->work.bands) && w.graphic == ezBase->work.graphic)
+            {
+                w = ezBase->work;
+                state.selectedId = ezBase->selectedId;
+                genName = ezBase->genName;
+            }
+            else if (isFlat (w.bands) && w.graphic.empty())
+            {
+                const auto flat = store::builtIns().front();
+                w = flat.preset;
+                state.selectedId = flat.id;
+                genName.clear();
+            }
+            else
+            {
+                w.preamp = eq::autoPreamp (w, state.graphRate);
+                genName = state.ezBaseName.isNotEmpty() ? state.ezBaseName : juce::String ("Custom");
+                w.name = genName.toStdString();
+            }
+        }
+        else w.preamp = eq::autoPreamp (w, state.graphRate);
+        ezBase.reset();
+        state.ezBaseName.clear();
+    }
+    else
+    {
+        w.preamp = eq::autoPreamp (w, state.graphRate);
+        if (state.selectedId.isEmpty())
+        {
+            juce::StringArray n;
+            if (state.ezBaseName.isNotEmpty()) n.add (state.ezBaseName);
+            for (int a = 0; a < easyfit::numAreas; ++a)
+                for (auto& b : w.bands)
+                    if (easyeq::areaOf (b.easy) == a) { n.add (easyeq::label (a, easyeq::optionOf (b.easy))); break; }
+            genName = n.joinIntoString (" + ");
+            w.name = genName.toStdString();
+        }
+    }
+    graph.setSelected (0);
+    workChanged (true);
+    refreshPresetList();
+    refreshTargetOverlay();
+}
+
+// Refaz as regiões ligadas (mudou a FR, o equipamento ou o que está por baixo). As antigas soam até as novas chegarem.
+void MainComponent::easyReapply()
+{
+    std::array<int, easyfit::numAreas> on = ezWant;
+    for (auto& b : state.work.bands)
+        if (const int a = easyeq::areaOf (b.easy); a >= 0 && on[(size_t) a] < 0) on[(size_t) a] = easyeq::optionOf (b.easy);
+    if (state.fr.empty()) return;
+    for (int a = 0; a < easyfit::numAreas; ++a)
+        if (on[(size_t) a] >= 0) easyRequest (a, on[(size_t) a]);
+}
+
+void MainComponent::easySetAdd (bool on)
+{
+    state.ezAdd = on;
+    savePending = true;
+    if (easyActive())
+    {
+        auto& w = state.work;
+        const auto plain = plainBands (w.bands);
+        if (! on && ! (isFlat (plain) && w.graphic.empty()))
+        {
+            // tira o que estava por baixo, mas guarda: ligar de novo o Somar traz de volta
+            if (! ezBase || ! (plainBands (ezBase->work.bands) == plain) || ezBase->work.graphic != w.graphic)
+            {
+                EasyBase b;
+                b.work.bands = plain;
+                b.work.graphic = w.graphic;
+                b.name = b.genName = state.ezBaseName.isNotEmpty() ? state.ezBaseName : juce::String ("Custom");
+                b.work.name = b.name.toStdString();
+                b.work.preamp = eq::autoPreamp (b.work, state.graphRate);
+                ezBase = std::move (b);
+            }
+            std::erase_if (w.bands, [] (auto& b) { return b.easy == 0; });
+            w.graphic.clear();
+            state.ezBaseName.clear();
+            easyFinish();
+            easyReapply();
+        }
+        else if (on && ezBase && plain.empty() && ! (isFlat (ezBase->work.bands) && ezBase->work.graphic.empty()))
+        {
+            const auto base = plainBands (ezBase->work.bands);
+            w.bands.insert (w.bands.begin(), base.begin(), base.end());
+            w.graphic = ezBase->work.graphic;
+            state.ezBaseName = ezBase->name;
+            easyFinish();
+            easyReapply();
+        }
+    }
+    refreshEasy();
+}
+
+void MainComponent::startEasyCalc()
+{
+    state.ezCache.clear();
+    state.ezCacheSig.clear();
+    easyCalc.start (state.fr, state.ez5128);
+}
+
+void MainComponent::onEasyProgress()
+{
+    if (! easyCalc.running() && easyCalc.done() >= easyCalc.total())
+    {
+        state.ezCache = easyCalc.results;
+        state.ezCacheSig = easyCalc.signature;
+        savePending = true;
+    }
+    // quem foi tocado antes de ficar pronto entra agora
+    const bool direct = ! state.ezAdd || (isFlat (plainBands (state.work.bands)) && state.work.graphic.empty());
+    if (direct)
+        for (int a = 0; a < easyfit::numAreas; ++a)
+            if (const int o = ezWant[(size_t) a]; o >= 0)
+                if (auto it = easyCalc.results.find (easyeq::key (state.ez5128, a, o)); it != easyCalc.results.end())
+                {
+                    const auto b = it->second;
+                    easyCommit (a, o, b);
+                }
+    refreshEasy();
+}
+
+void MainComponent::refreshEasy()
+{
+    std::array<int, easyfit::numAreas> on { -1, -1, -1, -1 };
+    for (auto& b : state.work.bands)
+        if (const int a = easyeq::areaOf (b.easy); a >= 0) on[(size_t) a] = easyeq::optionOf (b.easy);
+    juce::StringArray waiting;
+    for (int a = 0; a < easyfit::numAreas; ++a)
+        if (const int o = ezWant[(size_t) a]; o >= 0) { on[(size_t) a] = o; waiting.add (easyeq::label (a, o)); }
+    easyPanel.show (on, state.ez5128, state.ezAdd);
+
+    juce::String s;
+    if (state.fr.empty()) s = u8 ("Carregue a FR do seu fone para usar o EasyEQ.");
+    else if (! waiting.isEmpty()) s = u8 ("Calculando: ") + waiting.joinIntoString (", ");
+    else if (easyCalc.running()) s = u8 ("Preparando os estilos: ") + juce::String (easyCalc.done()) + "/" + juce::String (easyCalc.total());
+    else if (state.ezAdd) s = u8 ("Somar ligado: mantém o que está na tela e corrige por cima.");
+    else s = u8 ("Somar desligado: o EasyEQ entra no lugar do que está na tela.");
     easyPanel.setInfo (s);
-    easyPanel.setFreeInfo (easyPanel.add() ? u8 ("mantém as ") + juce::String ((int) state.work.bands.size()) + u8 (" bandas atuais e soma até 5")
-                                           : u8 ("substitui tudo · usa até 5 bandas"));
 }
 
 void MainComponent::loadTargetFile()
@@ -1047,12 +1285,15 @@ void MainComponent::setFrFromFiles (const juce::Array<juce::File>& files)
 
     // como no MadCatEQ: antes de calcular, pergunta os parâmetros dos presets deste fone
     juce::Component::SafePointer<MainComponent> safe (this);
-    PresetParamsDialog::show (this, state.aqPresets, [safe, curves, name, nFiles] (std::optional<AqConstraints> c)
+    PresetParamsDialog::show (this, { state.aqPresets, state.nvo }, kMobile, name,
+                              [safe, curves, name, nFiles] (std::optional<PresetParams> p)
     {
         if (safe == nullptr) return;
-        if (! c) { safe->toast (u8 ("Carregamento da FR cancelado.")); return; }
-        safe->state.aqPresets = *c;
-        safe->autoPanel.setPresetsConstraints (*c);
+        if (! p) { safe->toast (u8 ("Carregamento da FR cancelado.")); return; }
+        safe->state.aqPresets = p->constraints;
+        safe->state.nvo = p->nv;
+        safe->autoPanel.setPresetsConstraints (p->constraints);
+        safe->autoPanel.setNv (p->nv);
         safe->finishFr (curves, name, nFiles);
     });
 }
@@ -1065,7 +1306,11 @@ void MainComponent::finishFr (const std::vector<squig::Curve>& curves, const juc
     state.openGroups.addIfNotAlreadyThere ("dev");
     refreshFrDisplay();
     startPresetCalc (true);
-    refreshEasyInfo();
+    startEasyCalc();
+    easyReapply();
+    refreshEasy();
+    tuneBtn.setVisible (kMobile && state.tab == "presets");
+    resized();
     savePending = true;
 
     const auto& c = state.aqPresets;
@@ -1080,13 +1325,20 @@ void MainComponent::clearFr()
     calc.stop();
     calc.results.clear();
     calc.signature.clear();
+    easyCancel();
+    easyCalc.stop();
+    easyCalc.results.clear();
+    easyCalc.signature.clear();
+    state.ezCache.clear();
+    state.ezCacheSig.clear();
+    tuneBtn.setVisible (false);
     state.fr = {};
     state.tgCache.clear();
     state.tgCacheSig.clear();
     refreshFrDisplay();
     refreshPresetList();
     refreshAutoEqStatus();
-    refreshEasyInfo();
+    refreshEasy();
     savePending = true;
 }
 
@@ -1821,6 +2073,8 @@ void MainComponent::showGearMenu()
 void MainComponent::replaceState (AppState s)
 {
     calc.stop();
+    easyCancel();
+    easyCalc.stop();
     state = std::move (s);
     saveNow();
     if (onLanguageChanged) onLanguageChanged();
@@ -1973,6 +2227,7 @@ void MainComponent::timerCallback()
     // a cada 3 s, confere se o APO ou o config.txt mudaram por fora
     if (kMobile)
     {
+        followKeyboard();
         if (++ticks % 100 == 0) refreshAndroidUi();
         return;
     }
@@ -1991,6 +2246,23 @@ void MainComponent::timerCallback()
         if (after.installed && after.includePresent && after.writable && ! apo.ourFile().existsAsFile())
             applyPending = true;
     }
+}
+
+// Celular: sobe a tela o bastante para o campo em edição não ficar atrás do teclado.
+void MainComponent::followKeyboard()
+{
+    int shift = 0;
+    if (const int kb = fieldux::keyboardHeight(); kb > 0)
+        if (auto* te = dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()))
+            if (isParentOf (te))
+                if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                {
+                    const int bottom = te->getScreenBounds().getBottom() + keyboardShift;
+                    shift = juce::jlimit (0, kb, bottom + 14 - ((int) d->userBounds.getBottom() - kb));
+                }
+    if (shift == keyboardShift) return;
+    keyboardShift = shift;
+    setTransform (juce::AffineTransform::translation (0.0f, (float) -shift));
 }
 
 void MainComponent::paint (juce::Graphics& g)
@@ -2113,7 +2385,7 @@ void MainComponent::resized()
     }
     bands.setBounds (content);
     autoPanel.setBounds (all);
-    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 170)));
+    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 180)));
     irPanel.setBounds (all);
     roomPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 190)));
     micPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 250)));
@@ -2210,6 +2482,11 @@ void MainComponent::layoutCompact()
             frRow.removeFromRight (6);
         }
         frBtn.setBounds (frRow);
+        if (tuneBtn.isVisible())
+        {
+            side.removeFromTop (6);
+            tuneBtn.setBounds (side.removeFromTop (32));
+        }
         side.removeFromTop (8);
         presets.setBounds (side);
     }
@@ -2224,7 +2501,7 @@ void MainComponent::layoutCompact()
     }
     bands.setBounds (content);
     autoPanel.setBounds (all);
-    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 250)));
+    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 246)));
     irPanel.setBounds ({});
     roomPanel.setBounds (kMobile ? juce::Rectangle<int>() : all.withHeight (juce::jmin (all.getHeight(), 400)));
     micPanel.setBounds ({});
@@ -2232,7 +2509,13 @@ void MainComponent::layoutCompact()
     // barra de baixo: os 4 botões dividem a largura; o aviso de clipping fica acima do gráfico
     {
         const int gap = 6, bw = (bar.getWidth() - gap * 3) / 4;
-        for (auto* b : { &saveBtn, &saveAsBtn, &importBtn, &exportBtn }) { b->setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (gap); }
+        for (auto* b : { &saveBtn, &saveAsBtn, &importBtn, &exportBtn })
+        {
+            b->getProperties().set ("fontSize", 12.5f);   // "Salvar como…" inteiro
+            b->getProperties().set ("tight", true);
+            b->setBounds (bar.removeFromLeft (bw));
+            bar.removeFromLeft (gap);
+        }
         clipLbl.setBounds (graph.getX() + 8, graph.getBottom() - 48, graph.getWidth() - 16, 20);
     }
 

@@ -18,6 +18,7 @@ juce::var bandToVar (const eq::Band& b)
     o->setProperty ("gain", b.gain);
     o->setProperty ("q", b.q);
     o->setProperty ("on", b.enabled);
+    if (b.easy != 0) o->setProperty ("easy", b.easy);
     return juce::var (o);
 }
 
@@ -29,6 +30,7 @@ eq::Band bandFromVar (const juce::var& v)
     b.gain = juce::jlimit (-40.0, 40.0, (double) v.getProperty ("gain", 0.0));
     b.q = juce::jlimit (0.01, 100.0, (double) v.getProperty ("q", 0.707));
     b.enabled = (bool) v.getProperty ("on", true);
+    b.easy = easyeq::validTag ((int) v.getProperty ("easy", 0));
     return b;
 }
 
@@ -115,10 +117,16 @@ AppState fromVar (const juce::var& v)
     s.aqManual = AqConstraints::fromVar (v["aqManual"], AqConstraints::squigDefault());
     s.aqManualMode = v.getProperty ("aqManualMode", "def").toString();
     s.nvo = NvOverride::fromVar (v["nvo"]);
-    s.ezArea = v.getProperty ("ezArea", "subs").toString();
-    s.ezOption = v.getProperty ("ezOption", "deep").toString();
     s.ez5128 = (bool) v.getProperty ("ez5128", false);
     s.ezAdd = (bool) v.getProperty ("ezAdd", false);
+    s.ezBaseName = v["ezBaseName"].toString();
+    s.ezCacheSig = v["ezCacheSig"].toString();
+    if (auto* o = v["ezCache"].getDynamicObject())
+        for (auto& p : o->getProperties())
+        {
+            auto& list = s.ezCache[p.name.toString()];
+            if (auto* a = p.value.getArray()) for (auto& b : *a) list.push_back (bandFromVar (b));
+        }
     s.roomId = v.getProperty ("roomId", "").toString();
     s.roomAmount = juce::jlimit (0.0, 1.0, (double) v.getProperty ("roomAmount", 0.7));
     s.roomOn = (bool) v.getProperty ("roomOn", true);
@@ -174,10 +182,18 @@ juce::var toVar (const AppState& s)
     o->setProperty ("aqManual", s.aqManual.toVar());
     o->setProperty ("aqManualMode", s.aqManualMode);
     o->setProperty ("nvo", s.nvo.toVar());
-    o->setProperty ("ezArea", s.ezArea);
-    o->setProperty ("ezOption", s.ezOption);
     o->setProperty ("ez5128", s.ez5128);
     o->setProperty ("ezAdd", s.ezAdd);
+    o->setProperty ("ezBaseName", s.ezBaseName);
+    o->setProperty ("ezCacheSig", s.ezCacheSig);
+    auto* ez = new juce::DynamicObject();
+    for (auto& [key, list] : s.ezCache)
+    {
+        juce::Array<juce::var> arr;
+        for (auto& b : list) arr.add (bandToVar (b));
+        ez->setProperty (key, arr);
+    }
+    o->setProperty ("ezCache", juce::var (ez));
     o->setProperty ("roomId", s.roomId);
     o->setProperty ("roomAmount", s.roomAmount);
     o->setProperty ("roomOn", s.roomOn);
@@ -229,8 +245,8 @@ bool save (const AppState& s)
 // Pacote do fone: o que é deste fone (FR, imagem, target, Auto EQ, presets calculados, Customs e o EQ atual).
 // Fica de fora o que é do computador: tema, idioma, taxa, IRs (apontam para arquivos locais), sala e abas.
 static const char* kPhoneKeys[] = { "work", "selected", "phoneImg", "frName", "frGrid", "tgName", "tgId", "tgGrid",
-                                    "aqPresets", "aqManual", "aqManualMode", "nvo", "ezArea", "ezOption", "ez5128",
-                                    "ezAdd", "tgCacheSig", "tgCache", "presets" };
+                                    "aqPresets", "aqManual", "aqManualMode", "nvo", "ez5128", "ezAdd",
+                                    "ezBaseName", "ezCacheSig", "ezCache", "tgCacheSig", "tgCache", "presets" };
 
 juce::String exportPhone (const AppState& s)
 {

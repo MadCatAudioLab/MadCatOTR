@@ -22,6 +22,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 |---|---|
 | `Source/EqCore.*` | Núcleo do EQ em C++ puro (sem JUCE): tipos de filtro, fórmulas iguais às do APO, leitura e escrita do formato APO/AutoEQ/Wavelet. |
 | `Source/Squig.*` | Motor de Auto EQ, suavização e normalização (porte linha a linha do squig.link usado no MadCatEQ). C++ puro. |
+| `Source/EasyFit.*` | Cálculo do EasyEQ por região, em C++ puro: faixas e emendas, alvo de cada região e ajuste sem teto de bandas (repete sobre o que sobrou). |
 | `Source/FrCurve.*` | Leitura de arquivos de FR (txt/csv), média L/R. |
 | `Source/Targets.*` | Lista de targets (vem de `Resources/targets.json`), marcas, presets prontos e tabela do EasyEQ. |
 | `Source/AutoEqService.*` | Liga o motor à interface: cálculo dos presets por target em segundo plano, Auto EQ manual, EasyEQ. |
@@ -49,7 +50,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | Adicionar/atualizar targets | `Resources/targets.json` (lista de `{g: marca, n: nome, v: 480 valores em dB}` na grade de `Squig::fValues()`). |
 | Mudar marcas, ordem ou presets prontos | `Source/Targets.cpp` (`brands()`, presets RAW). |
 | Mudar restrições padrão do Auto EQ | `Source/AutoEqService.cpp` (`presetsDefault`, `squigDefault`, `autoEqDefault`). |
-| Mudar o EasyEQ (regiões, estilos, faixas) | `Source/Targets.cpp` (`easyEq()`). |
+| Mudar o EasyEQ | Estilos e targets: `Source/Targets.cpp` (`easyEq()`). Faixas e emendas: `Source/EasyFit.*` (`edges`, `weight`). Ao mudar o cálculo, troque o `ez1` de `EasyCalculator::makeSignature` para refazer o cache. Cada banda criada leva a marca da região (`eq::Band::easy`). |
 | Mudar cores ou fontes | `Source/Theme.cpp` (`Palette::light/dark`). |
 | Mudar textos da interface / traduções | Os textos ficam em português no código, sempre dentro de `u8 ("...")`. O inglês fica no dicionário de `Source/I18n.cpp` (português → inglês). Texto novo: escreva com `u8 ("...")` e acrescente a linha no dicionário. Sem `u8`, o texto não é traduzido e, se tiver acento, o JUCE acusa erro em Debug. |
 | Novo tipo de filtro | `EqCore.h` (enum `Type`), `EqCore.cpp` (`coefsFor`, nomes, leitura/escrita) e um teste em `Tests/EqTests.cpp` + `Tests/check_apo.py`. |

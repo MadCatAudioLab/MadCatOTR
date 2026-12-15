@@ -234,60 +234,113 @@ eq::Preset manual (const FrData& fr, const std::vector<double>& tg, const juce::
     return p;
 }
 
-eq::Preset easy (const FrData& fr, const targets::EzOption& o, bool rig5128, const std::vector<eq::Band>& base,
-                 bool add, juce::String& info, juce::String& error)
+} // namespace autoeqx
+
+// ---------------------------------------------------------------------------------------------
+
+namespace easyeq
 {
-    eq::Preset p;
-    if (fr.empty()) { error = u8 ("Carregue a FR do seu fone primeiro."); return p; }
-    const auto* t = rig5128 ? targets::find (o.g5128, o.t5128) : targets::find (o.g711, o.t711);
-    if (t == nullptr) { error = u8 ("Target do EasyEQ não encontrado."); return p; }
 
-    const auto& fv = squig::fValues();
-    // Somar: parte da FR já equalizada pelas bandas atuais
-    squig::Curve frC;
-    for (size_t i = 0; i < fv.size(); ++i)
-        frC.push_back ({ fv[i], fr.grid[i] + (add ? eq::responseDb (base, fv[i], 48000.0) : 0.0) });
+int tag (int area, int option) { return (area + 1) * 10 + option + 1; }
+int areaOf (int t) { return t > 0 ? t / 10 - 1 : -1; }
+int optionOf (int t) { return t > 0 ? t % 10 - 1 : -1; }
 
-    // findBestNormalizationPoint: o deslocamento (FR - target) com a menor diferença média, de 60 Hz a 4 kHz
-    struct S { double hz, d; };
-    std::vector<S> s;
-    for (size_t i = 0; i < fv.size(); ++i)
-        if (fv[i] >= 60 && fv[i] <= 4000 && std::isfinite (frC[i].second) && std::isfinite (t->v[i]))
-            s.push_back ({ fv[i], frC[i].second - t->v[i] });
-    if (s.size() < 2) { error = u8 ("O EasyEQ não conseguiu alinhar o target à FR."); return p; }
-    S best { 0, 0 };
-    double bestM = 1e300;
-    for (auto& c : s)
-    {
-        double m = 0;
-        for (auto& q : s) m += std::abs (q.d - c.d);
-        m /= (double) s.size();
-        if (m < bestM) { bestM = m; best = c; }
-    }
-
-    auto rv = [&] (const juce::var& v) { return v.toString() == "norm" ? best.hz : juce::jlimit (20.0, 8000.0, (double) v); };
-    double r0 = juce::jlimit (20.0, 8000.0, rv (o.r0)), r1 = juce::jlimit (20.0, 8000.0, rv (o.r1));
-    if (r0 > r1) std::swap (r0, r1);
-    if (r1 - r0 < 10) r1 = juce::jmin (8000.0, r0 + 10);
-
-    squig::Curve tgC;
-    for (size_t i = 0; i < fv.size(); ++i) tgC.push_back ({ fv[i], t->v[i] + best.d });
-
-    squig::Config cfg;
-    cfg.optimizeGainRange[0] = -10; cfg.optimizeGainRange[1] = 10;
-    cfg.optimizeQRange[0] = 0.1; cfg.optimizeQRange[1] = 5;
-    cfg.allowLSQ = cfg.allowHSQ = false;
-    cfg.autoEQRange[0] = r0; cfg.autoEQRange[1] = r1;
-
-    const auto fl = squig::autoeq (frC, tgC, 5, cfg);
-    if (fl.empty()) { error = u8 ("O EasyEQ não encontrou o que corrigir nessa região."); return p; }
-
-    p.bands = add ? base : std::vector<eq::Band>();
-    for (auto& b : toBands (fl)) p.bands.push_back (b);
-    p.preamp = eq::autoPreamp (p, 48000.0);
-    info = juce::String (fl.size()) + u8 (" bandas, ") + juce::String (juce::roundToInt (r0)) + "-" + juce::String (juce::roundToInt (r1))
-         + " Hz, target " + (rig5128 ? o.t5128 : o.t711);
-    return p;
+int validTag (int t)
+{
+    const auto& L = targets::easyEq();
+    const int a = areaOf (t), o = optionOf (t);
+    return juce::isPositiveAndBelow (a, (int) L.size()) && juce::isPositiveAndBelow (o, (int) L[(size_t) a].options.size()) ? t : 0;
 }
 
-} // namespace autoeqx
+juce::String label (int area, int option)
+{
+    const auto& a = targets::easyEq()[(size_t) area];
+    return u8 (a.name) + " " + u8 (a.options[(size_t) option].name);
+}
+
+juce::String key (bool rig5128, int area, int option)
+{
+    return juce::String (rig5128 ? "5128-" : "711-") + juce::String (tag (area, option));
+}
+
+std::vector<eq::Band> compute (const std::vector<double>& fr, bool rig5128, int area, int option, juce::String& error,
+                               const std::function<bool()>& cancelled)
+{
+    const auto& o = targets::easyEq()[(size_t) area].options[(size_t) option];
+    const auto* t = rig5128 ? targets::find (o.g5128, o.t5128) : targets::find (o.g711, o.t711);
+    if (t == nullptr) { error = u8 ("Target do EasyEQ não encontrado."); return {}; }
+    const auto goal = easyfit::goal (fr, t->v, area);
+    if (goal.empty()) { error = u8 ("O EasyEQ não conseguiu alinhar o target à FR."); return {}; }
+    auto out = easyfit::fit (fr, goal, cancelled);
+    for (auto& b : out) b.easy = tag (area, option);
+    return out;
+}
+
+} // namespace easyeq
+
+EasyCalculator::EasyCalculator()
+    : pool (juce::ThreadPoolOptions{}.withThreadName ("EasyEQ")
+                .withNumberOfThreads (juce::jlimit (1, 4, juce::SystemStats::getNumCpus() / 2)))
+{
+}
+
+EasyCalculator::~EasyCalculator()
+{
+    stop();
+    pool.removeAllJobs (true, 10000);
+    cancelPendingUpdate();
+}
+
+juce::String EasyCalculator::makeSignature (const FrData& fr) { return fr.hash() + "|ez1"; }
+
+void EasyCalculator::stop()
+{
+    ++generation;
+    pool.removeAllJobs (true, 0);
+    const juce::ScopedLock sl (lock);
+    pending.clear();
+    busy = false;
+}
+
+void EasyCalculator::start (const FrData& fr, bool rig5128First)
+{
+    stop();
+    results.clear();
+    signature = makeSignature (fr);
+    doneCount = 0;
+    totalCount = 0;
+    if (fr.empty()) return;
+
+    const auto& areas = targets::easyEq();
+    for (auto& a : areas) totalCount += 2 * (int) a.options.size();
+    busy = true;
+    const int gen = generation.load(), n = totalCount;
+    for (bool rig : { rig5128First, ! rig5128First })
+        for (int a = 0; a < (int) areas.size(); ++a)
+            for (int o = 0; o < (int) areas[(size_t) a].options.size(); ++o)
+                pool.addJob ([this, gen, n, rig, a, o, grid = fr.grid]
+                {
+                    auto old = [this, gen] { return generation.load() != gen; };
+                    if (old()) return;
+                    juce::String err;
+                    auto b = easyeq::compute (grid, rig, a, o, err, old);
+                    {
+                        const juce::ScopedLock sl (lock);
+                        if (old()) return;
+                        pending.emplace_back (easyeq::key (rig, a, o), std::move (b));
+                        if (++doneCount >= n) busy = false;
+                    }
+                    triggerAsyncUpdate();
+                });
+}
+
+void EasyCalculator::handleAsyncUpdate()
+{
+    std::vector<std::pair<juce::String, std::vector<eq::Band>>> got;
+    {
+        const juce::ScopedLock sl (lock);
+        got.swap (pending);
+    }
+    for (auto& [k, b] : got) results[k] = std::move (b);
+    if (! got.empty() && onProgress) onProgress();
+}

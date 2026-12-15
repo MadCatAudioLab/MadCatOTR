@@ -6,6 +6,7 @@
 #include "EqCore.h"
 #include "Squig.h"
 #include "Targets.h"
+#include "EasyFit.h"
 
 struct AqConstraints
 {
@@ -88,8 +89,49 @@ namespace autoeqx
     // Auto EQ manual: FR e target com a normalização do gráfico.
     eq::Preset manual (const FrData& fr, const std::vector<double>& targetGrid, const juce::String& targetName,
                        const AqConstraints& c, const NvOverride& nvo, juce::String& error);
-
-    // EasyEQ. base = bandas atuais (somar) ou vazio (substituir).
-    eq::Preset easy (const FrData& fr, const targets::EzOption& opt, bool rig5128, const std::vector<eq::Band>& base,
-                     bool add, juce::String& info, juce::String& error);
 }
+
+// EasyEQ: 4 regiões, cada uma com os seus estilos (targets::easyEq()). O cálculo está em EasyFit.
+namespace easyeq
+{
+    // Marca gravada nas bandas: região e estilo (a partir de 0).
+    int tag (int area, int option);
+    int areaOf (int tag);     // -1 = banda comum
+    int optionOf (int tag);
+    int validTag (int tag);   // 0 se não existe
+    juce::String label (int area, int option);              // "Subs Profundo", no idioma do app
+    juce::String key (bool rig5128, int area, int option);
+
+    // Bandas da região, já marcadas. fr = FR na grade, com o que estiver por baixo já somado. Vazio sem erro = já está no alvo.
+    std::vector<eq::Band> compute (const std::vector<double>& fr, bool rig5128, int area, int option, juce::String& error,
+                                   const std::function<bool()>& cancelled = {});
+}
+
+// Calcula em segundo plano todos os estilos do EasyEQ para a FR do fone, para o toque aplicar na hora.
+class EasyCalculator : private juce::AsyncUpdater
+{
+public:
+    EasyCalculator();
+    ~EasyCalculator() override;
+
+    static juce::String makeSignature (const FrData& fr);
+    void start (const FrData& fr, bool rig5128First);
+    void stop();
+    bool running() const { return busy.load(); }
+    int done() const { return (int) results.size(); }
+    int total() const { return totalCount; }
+
+    std::map<juce::String, std::vector<eq::Band>> results;   // easyeq::key -> bandas. Só na thread da interface.
+    juce::String signature;
+    std::function<void()> onProgress;
+
+private:
+    void handleAsyncUpdate() override;
+
+    juce::ThreadPool pool;
+    std::atomic<int> generation { 0 }, doneCount { 0 };
+    std::atomic<bool> busy { false };
+    int totalCount = 0;
+    juce::CriticalSection lock;
+    std::vector<std::pair<juce::String, std::vector<eq::Band>>> pending;
+};

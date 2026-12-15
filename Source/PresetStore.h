@@ -47,8 +47,12 @@ struct AppState
     juce::String aqManualMode = "def";   // def, auto, mc, cus
     NvOverride nvo;
 
-    juce::String ezArea = "subs", ezOption = "deep";
+    // EasyEQ: equipamento da FR, Somar (mantém o que já estava na tela) e o nome do que estava antes dele.
+    // O que está ligado em cada região fica nas próprias bandas (eq::Band::easy).
     bool ez5128 = false, ezAdd = false;
+    juce::String ezBaseName;
+    juce::String ezCacheSig;                                  // estilos já calculados para a FR
+    std::map<juce::String, std::vector<eq::Band>> ezCache;
 
     std::vector<IrItem> irs;
 

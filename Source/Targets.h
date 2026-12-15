@@ -40,12 +40,11 @@ struct Nv
 Nv nvDefault();
 Nv nvForGroup (const juce::String& group);
 
-// EasyEQ (ideia do squig.link do AnkraMutt): região, estilo, targets 711/5128 e faixa.
+// EasyEQ (ideia do squig.link do AnkraMutt): região, estilo e targets 711/5128. Ordem e faixas das regiões: easyfit::edges.
 struct EzOption
 {
     juce::String id, name;
     juce::String g711, t711, g5128, t5128;
-    juce::var r0, r1;   // número em Hz ou "norm"
 };
 struct EzArea { juce::String id, name; std::vector<EzOption> options; };
 const std::vector<EzArea>& easyEq();
