@@ -471,6 +471,7 @@ MainComponent::MainComponent()
         applyPending = true; savePending = true; lastChangeMs = juce::Time::getMillisecondCounter();
     };
     micPanel.onRefresh = [this] { refreshMicDevices(); micEngine.apply (state.mic); refreshMicStatus(); };
+    micPanel.onInstallCable = [this] { installCable(); };
     addChildComponent (micPanel);
 
     // barra
@@ -1502,12 +1503,70 @@ void MainComponent::refreshMicDevices()
     if (kMobile) return;
     juce::StringArray ins, outs;
     micEngine.scanDevices (ins, outs);
-    micPanel.setDevices (ins, outs, MicEngine::findCable (outs));
+    const auto cable = MicEngine::findCable (outs);
+    micPanel.setDevices (ins, outs, cable);
+    // o botão só existe no Windows e só enquanto não há cabo (nem durante a instalação, para não sumir no meio)
+   #if JUCE_WINDOWS
+    cableMissing = cable.isEmpty();
+    micPanel.setCableInstall (cableMissing || cableBusy, cableBusy);
+   #endif
+}
+
+void MainComponent::installCable()
+{
+   #if JUCE_WINDOWS
+    if (cableBusy) return;
+    cableBusy = true;
+    cableWatchLeft = 0;
+    micPanel.setCableInstall (true, true);
+    micPanel.setStatus (u8 ("Procurando a versão mais nova do VB-CABLE..."), false);
+    cableInstaller.start (
+        [this] (const juce::String& t) { micPanel.setStatus (t, false); },
+        [this] (const CableInstaller::Result& r)
+        {
+            cableBusy = false;
+            if (! r.ok)
+            {
+                refreshMicDevices();
+                micPanel.setStatus (r.message, ! r.cancelled);
+                return;
+            }
+            micPanel.setStatus (u8 ("Cabo instalado. Procurando o dispositivo..."), false);
+            cableWatchLeft = 20;   // ~40 s: o Windows demora um pouco para mostrar o dispositivo novo
+            watchCableAfterInstall();
+        });
+   #endif
+}
+
+// Depois de instalar: varre os dispositivos até o cabo aparecer; achando, liga o microfone limpo e some o aviso e o botão.
+void MainComponent::watchCableAfterInstall()
+{
+   #if JUCE_WINDOWS
+    refreshMicDevices();
+    if (! cableMissing)
+    {
+        cableWatchLeft = 0;
+        micEngine.apply (state.mic);
+        refreshMicStatus();
+        toast (u8 ("Cabo instalado e pronto."));
+        return;
+    }
+    if (--cableWatchLeft <= 0)
+    {
+        micPanel.setStatus (u8 ("O cabo foi instalado, mas o Windows ainda não o mostrou. Reinicie o Windows e abra o MadCatOTR de novo."), true);
+        return;
+    }
+    juce::Timer::callAfterDelay (2000, [safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe != nullptr && safe->cableWatchLeft > 0) safe->watchCableAfterInstall();
+    });
+   #endif
 }
 
 void MainComponent::refreshMicStatus()
 {
     if (kMobile) return;
+    if (cableBusy || cableWatchLeft > 0) return;   // durante a instalação, o status é o andamento dela
     const auto st = micEngine.status();
     micPanel.setStatus (st.text.isNotEmpty() ? st.text : u8 ("Desligado."), st.warn);
 }

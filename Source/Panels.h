@@ -214,8 +214,10 @@ public:
     void setDevices (const juce::StringArray& inputs, const juce::StringArray& outputs, const juce::String& cable);
     // Situação (texto já pronto) e se há algo a resolver (fica em destaque).
     void setStatus (const juce::String& text, bool warn);
+    // Botão "Instalar o cabo": aparece só no Windows e só enquanto não há cabo. busy = instalando agora (botão desligado).
+    void setCableInstall (bool show, bool busy);
 
-    std::function<void()> onChanged, onRefresh;
+    std::function<void()> onChanged, onRefresh, onInstallCable;
 
 private:
     struct Row
@@ -237,6 +239,8 @@ private:
     juce::StringArray ins, outs;
     juce::String selIn, selOut, cableName;
     juce::TextButton refreshBtn { u8 ("Atualizar lista") };
+    juce::TextButton installBtn { u8 ("Instalar o cabo") };
+    bool showInstall = false;
     juce::OwnedArray<Caption> caps;
 };
 

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # Versão do app WINDOWS (a do Android fica em android/VERSION)
-project(MadCatOTR VERSION 0.8.0 LANGUAGES C CXX)
+project(MadCatOTR VERSION 0.8.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,6 +57,9 @@ add_executable(mic_tests Tests/MicTests.cpp)
 target_link_libraries(mic_tests PRIVATE madcat_mic)
 add_test(NAME mic_tests COMMAND mic_tests)
 
+add_executable(cable_url_tests Tests/CableUrlTests.cpp)
+add_test(NAME cable_url_tests COMMAND cable_url_tests)
+
 # ---- núcleo do EQ (C++ puro) e testes -------------------------------------------------------
 add_library(madcat_eq STATIC Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp Source/EasyFit.cpp)
 target_include_directories(madcat_eq PUBLIC Source)
@@ -100,7 +103,8 @@ target_sources(MadCatOTR PRIVATE
     Source/AndroidEq.cpp
     Source/FilePick.cpp
     Source/RoomEngine.cpp
-    Source/MicEngine.cpp)
+    Source/MicEngine.cpp
+    Source/CableInstaller.cpp)
 
 # Mostra no PC a tela do celular (layout estreito, sem as abas IR e Sala), para testar o visual do Android.
 option(MADCAT_PREVIEW_MOBILE "Layout do celular no PC" OFF)

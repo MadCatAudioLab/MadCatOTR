@@ -55,6 +55,34 @@ bool madcatRunElevatedSelf (const wchar_t* exe, const wchar_t* params)
     return GetLastError() == ERROR_CANCELLED;   // a pessoa disse "Não": não é falta do arquivo
 }
 
+// Roda um programa como administrador (um pedido do Windows) e espera ele terminar.
+// Devolve: 0 = rodou (exitCode preenchido); 1 = não abriu; 2 = a pessoa disse "Não" no pedido do Windows; 3 = passou do tempo (o programa segue rodando).
+int madcatRunElevatedWait (const wchar_t* exe, const wchar_t* params, const wchar_t* dir, unsigned long timeoutMs, unsigned long& exitCode)
+{
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof (sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe;
+    sei.lpParameters = params;
+    sei.lpDirectory = dir;
+    sei.nShow = SW_SHOWNORMAL;
+    if (! ShellExecuteExW (&sei) || sei.hProcess == nullptr)
+        return GetLastError() == ERROR_CANCELLED ? 2 : 1;
+
+    const DWORD w = WaitForSingleObject (sei.hProcess, timeoutMs);
+    int result = 3;
+    if (w == WAIT_OBJECT_0)
+    {
+        DWORD code = 1;
+        GetExitCodeProcess (sei.hProcess, &code);
+        exitCode = code;
+        result = 0;
+    }
+    CloseHandle (sei.hProcess);
+    return result;
+}
+
 // Abre o Device Selector com os módulos do Qt dele (pasta que contém "platforms"), sem variáveis do Qt de outros programas.
 bool madcatRunDeviceSelector (const wchar_t* exe, const wchar_t* dir, const wchar_t* qtPlugins)
 {

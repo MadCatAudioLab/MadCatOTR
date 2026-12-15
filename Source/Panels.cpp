@@ -1111,12 +1111,16 @@ MicPanel::MicPanel()
         addAndMakeVisible (*l);
     }
     note.setFont (MadCatLookAndFeel::uiFont (11.5f));
-    note.setText (u8 ("Precisa de um cabo de áudio virtual (VB-Cable, grátis). Nas chamadas, escolha o \"CABLE Output\" como microfone. ")
-                  + u8 ("O MadCatOTR precisa ficar aberto (pode minimizar). Supressão: RNNoise, da Xiph."),
-                  juce::dontSendNotification);
+    setCableInstall (false, false);   // monta o texto da nota (sem o aviso do cabo)
     refreshBtn.onClick = [this] { if (onRefresh) onRefresh(); };
     refreshBtn.setTooltip (u8 ("Procura de novo os microfones e saídas do Windows (por exemplo, depois de instalar o cabo virtual)."));
     addAndMakeVisible (refreshBtn);
+    installBtn.getProperties().set ("icon", "download");
+    installBtn.getProperties().set ("primary", true);
+    installBtn.getProperties().set ("bold", true);
+    installBtn.setTooltip (u8 ("Baixa o VB-CABLE, o cabo de áudio virtual da VB-Audio (grátis, aceita doações), e o instala. O Windows vai pedir permissão de administrador."));
+    installBtn.onClick = [this] { if (onInstallCable) onInstallCable(); };
+    addChildComponent (installBtn);
     inBox.onChange = [this]
     {
         const int id = inBox.getSelectedId();
@@ -1242,6 +1246,19 @@ void MicPanel::setStatus (const juce::String& text, bool warn)
     repaint();
 }
 
+void MicPanel::setCableInstall (bool show, bool busy)
+{
+    showInstall = show;
+    installBtn.setVisible (show);
+    installBtn.setEnabled (! busy);
+    installBtn.setButtonText (busy ? u8 ("Instalando...") : u8 ("Instalar o cabo"));
+    note.setText ((show ? u8 ("Precisa de um cabo de áudio virtual (VB-Cable, grátis). ") : juce::String())
+                  + u8 ("Nas chamadas, escolha o \"CABLE Output\" como microfone. ")
+                  + u8 ("O MadCatOTR precisa ficar aberto (pode minimizar). Supressão: RNNoise, da Xiph."),
+                  juce::dontSendNotification);
+    resized();
+}
+
 void MicPanel::paint (juce::Graphics& g)
 {
     panelBg (g, *this, getLocalBounds());
@@ -1298,7 +1315,12 @@ void MicPanel::resized()
     outBox.setBounds (right.removeFromTop (24));
     right.removeFromTop (6);
     status.setBounds (right.removeFromTop (46));
-    refreshBtn.setBounds (right.removeFromTop (26).removeFromLeft (150));
+    {
+        auto btnRow = right.removeFromTop (26);
+        refreshBtn.setBounds (btnRow.removeFromLeft (150));
+        btnRow.removeFromLeft (8);
+        installBtn.setBounds (btnRow.removeFromLeft (150));
+    }
     right.removeFromTop (4);
     note.setBounds (right);
 }

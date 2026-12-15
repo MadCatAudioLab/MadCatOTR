@@ -85,6 +85,8 @@ jobs:
           done
           g++ -std=c++20 -O2 -Wall -Wextra -ISource -I$R/include Tests/MicTests.cpp Source/MicDsp.cpp rn-obj/*.o -o mic_tests
           ./mic_tests
+          g++ -std=c++17 -Wall -Wextra Tests/CableUrlTests.cpp -o cable_url_tests
+          ./cable_url_tests
 
   windows:
     name: App Windows
@@ -118,6 +120,7 @@ jobs:
         run: |
           build\Release\eq_tests.exe
           build\Release\mic_tests.exe
+          build\Release\cable_url_tests.exe
         shell: cmd
 
       - name: Licença do RNNoise (vai no instalador e no .zip)

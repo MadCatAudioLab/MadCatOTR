@@ -265,7 +265,7 @@ void MicEngine::applyLocked()
         impl->warn = true;
     };
     if (outName.isEmpty())
-        return fail (u8 ("Não achei um cabo de áudio virtual. Instale o VB-Cable (vb-audio.com/Cable, grátis), reinicie o Windows e volte aqui."));
+        return fail (u8 ("Não achei um cabo de áudio virtual. Clique em \"Instalar o cabo\" (ou instale o VB-Cable, de vb-audio.com/Cable)."));
     if (inName.isEmpty())
         return fail (ins.isEmpty() ? u8 ("Nenhum microfone encontrado.")
                                    : u8 ("O microfone padrão do Windows é o próprio cabo virtual. Escolha o seu microfone na lista."));

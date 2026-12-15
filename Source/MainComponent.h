@@ -6,6 +6,7 @@
 #include "PhoneImage.h"
 #include "ApoBridge.h"
 #include "MicEngine.h"
+#include "CableInstaller.h"
 #include "AndroidEq.h"
 #include "AutoEqService.h"
 #include "BandList.h"
@@ -242,6 +243,12 @@ private:
     MicSettings micApplied;
     bool micAppliedValid = false;
     void refreshMicDevices();
+    void installCable();
+    void watchCableAfterInstall();
+    CableInstaller cableInstaller;
+    bool cableBusy = false;
+    int cableWatchLeft = 0;      // varreduras que ainda faltam depois de instalar (uma a cada ~2 s)
+    bool cableMissing = false;
     void refreshMicStatus();
     void refreshRoomInfo (double headroomDb, const juce::String& err);
     // engrenagem: fone completo, atualização e reset (paridade com o MadCatEQ)
