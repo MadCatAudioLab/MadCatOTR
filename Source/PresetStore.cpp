@@ -130,19 +130,6 @@ AppState fromVar (const juce::var& v)
     s.roomId = v.getProperty ("roomId", "").toString();
     s.roomAmount = juce::jlimit (0.0, 1.0, (double) v.getProperty ("roomAmount", 0.7));
     s.roomOn = (bool) v.getProperty ("roomOn", true);
-    if (auto* m = v["mic"].getDynamicObject())
-    {
-        juce::var mv (m);
-        s.mic.on = (bool) mv.getProperty ("on", false);
-        s.mic.nsOn = (bool) mv.getProperty ("nsOn", true);
-        s.mic.gainDb = juce::jlimit (-20.0, 20.0, (double) mv.getProperty ("gainDb", 0.0));
-        s.mic.vadPct = juce::jlimit (0.0, 100.0, (double) mv.getProperty ("vadPct", 85.0));
-        s.mic.graceMs = juce::jlimit (0.0, 5000.0, (double) mv.getProperty ("graceMs", 200.0));
-        s.mic.retroMs = juce::jlimit (0.0, 100.0, (double) mv.getProperty ("retroMs", 0.0));
-        s.mic.mixPct = juce::jlimit (0.0, 100.0, (double) mv.getProperty ("mixPct", 100.0));
-        s.mic.inName = mv.getProperty ("inName", "").toString();
-        s.mic.outName = mv.getProperty ("outName", "").toString();
-    }
     s.updMode = v.getProperty ("updMode", "auto").toString();
     s.updLast = (juce::int64) v.getProperty ("updLast", 0);
     s.tab = v.getProperty ("tab", "bands").toString();
@@ -199,19 +186,6 @@ juce::var toVar (const AppState& s)
     o->setProperty ("roomId", s.roomId);
     o->setProperty ("roomAmount", s.roomAmount);
     o->setProperty ("roomOn", s.roomOn);
-    {
-        auto* m = new juce::DynamicObject();
-        m->setProperty ("on", s.mic.on);
-        m->setProperty ("nsOn", s.mic.nsOn);
-        m->setProperty ("gainDb", s.mic.gainDb);
-        m->setProperty ("vadPct", s.mic.vadPct);
-        m->setProperty ("graceMs", s.mic.graceMs);
-        m->setProperty ("retroMs", s.mic.retroMs);
-        m->setProperty ("mixPct", s.mic.mixPct);
-        m->setProperty ("inName", s.mic.inName);
-        m->setProperty ("outName", s.mic.outName);
-        o->setProperty ("mic", juce::var (m));
-    }
     o->setProperty ("updMode", s.updMode);
     o->setProperty ("updLast", s.updLast);
     o->setProperty ("tab", s.tab);

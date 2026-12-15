@@ -200,50 +200,6 @@ private:
     juce::OwnedArray<Caption> caps;
 };
 
-// Aba Microfone (só Windows): volume e supressão de ruído (RNNoise) na voz, enviados a um cabo de áudio virtual.
-class MicPanel : public juce::Component
-{
-public:
-    MicPanel();
-    void resized() override;
-    void paint (juce::Graphics&) override;
-
-    void setSettings (const MicSettings& m);
-    MicSettings settings() const;
-    // Microfones e saídas do Windows para as listas; "cable" é o cabo virtual que será usado se a saída ficar em Automático.
-    void setDevices (const juce::StringArray& inputs, const juce::StringArray& outputs, const juce::String& cable);
-    // Situação (texto já pronto) e se há algo a resolver (fica em destaque).
-    void setStatus (const juce::String& text, bool warn);
-    // Botão "Instalar o cabo": aparece só no Windows e só enquanto não há cabo. busy = instalando agora (botão desligado).
-    void setCableInstall (bool show, bool busy);
-
-    std::function<void()> onChanged, onRefresh, onInstallCable;
-
-private:
-    struct Row
-    {
-        juce::Slider s { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
-        juce::Label val;
-        std::function<juce::String (double)> fmt;
-    };
-    void setupRow (Row& r, double lo, double hi, double step, double dbl, std::function<juce::String (double)> fmt,
-                   const juce::String& tip);
-    void refreshEnabled();
-    void fillBoxes();
-
-    Switch master, ns;
-    Row gain, vad, grace, retro, mix;
-    juce::Label status, note, masterLbl, nsLbl;
-    bool statusWarn = false;
-    juce::ComboBox inBox, outBox;
-    juce::StringArray ins, outs;
-    juce::String selIn, selOut, cableName;
-    juce::TextButton refreshBtn { u8 ("Atualizar lista") };
-    juce::TextButton installBtn { u8 ("Instalar o cabo") };
-    bool showInstall = false;
-    juce::OwnedArray<Caption> caps;
-};
-
 // Janela "Parâmetros dos presets" (como a do MadCatEQ ao carregar a FR): restrições do Auto EQ dos presets
 // dos targets deste fone. No celular ela abre no centro da tela e traz também a normalização (no Windows, a
 // normalização fica na aba Auto EQ). OK devolve os valores; Cancelar não devolve nada.

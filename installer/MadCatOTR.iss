@@ -12,10 +12,6 @@
 #ifndef ApoSetup
   #define ApoSetup "..\build\EqualizerAPO-x64-1.4.2.exe"
 #endif
-; pasta com RNNoise-COPYING.txt (licença do RNNoise, BSD)
-#ifndef RnnoiseDir
-  #define RnnoiseDir "..\build\rnnoise"
-#endif
 #ifndef BuildDir
   #define BuildDir "..\build\MadCatOTR_artefacts\Release"
 #endif
@@ -67,6 +63,7 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Sho
 
 [InstallDelete]
 ; até a 0.7.1 a supressão de ruído era um plugin carregado pelo Equalizer APO; agora o próprio app faz isso
+Type: files; Name: "{app}\licenses\RNNoise-COPYING.txt"
 Type: files; Name: "{app}\rnnoise_mono.dll"
 Type: files; Name: "{app}\rnnoise_stereo.dll"
 Type: files; Name: "{app}\licenses\LICENSE-noise-suppression-for-voice.txt"
@@ -74,8 +71,6 @@ Type: files; Name: "{app}\licenses\SOURCE-noise-suppression-for-voice.txt"
 
 [Files]
 Source: "{#BuildDir}\MadCatOTR.exe"; DestDir: "{app}"; Flags: ignoreversion
-; supressão de ruído do microfone: RNNoise (Xiph, BSD), compilado dentro do MadCatOTR.exe; aqui só a licença
-Source: "{#RnnoiseDir}\RNNoise-COPYING.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "third_party\EqualizerAPO-License.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\Resources\rooms\LICENSE-RealRoomBRIRs.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 ; Equalizer APO (GPL v2, de Jonas Thedering; código-fonte em https://sourceforge.net/projects/equalizerapo/files/)

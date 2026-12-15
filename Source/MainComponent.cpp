@@ -358,7 +358,7 @@ MainComponent::MainComponent()
     for (juce::Component* c : { (juce::Component*) &preSlider, (juce::Component*) &preNum, (juce::Component*) &preAuto }) addAndMakeVisible (c);
 
     // abas
-    for (auto* t : { &tabBands, &tabAuto, &tabEasy, &tabIr, &tabRoom, &tabMic })
+    for (auto* t : { &tabBands, &tabAuto, &tabEasy, &tabIr, &tabRoom })
     {
         t->getProperties().set ("bold", true);
         addAndMakeVisible (*t);
@@ -368,8 +368,6 @@ MainComponent::MainComponent()
     tabEasy.onClick = [this] { setTab ("easy"); };
     tabIr.onClick = [this] { setTab ("ir"); };
     tabRoom.onClick = [this] { setTab ("room"); };
-    tabMic.onClick = [this] { setTab ("mic"); };
-    tabMic.setTooltip (u8 ("Microfone: volume e supressão de ruído (RNNoise), enviados a um cabo de áudio virtual."));
     tabRoom.setTooltip (u8 ("Simulação de monitores: ouça o fone como duas caixas de som em uma sala real."));
     tabAuto.setTooltip (u8 ("Auto EQ (o mesmo do squiglink): gera bandas a partir da FR do fone e de um target.\n")
                             + u8 ("Também ajusta as restrições e a normalização dos presets dos targets."));
@@ -379,7 +377,6 @@ MainComponent::MainComponent()
     {
         tabIr.setVisible (false);
         tabRoom.setVisible (false);
-        tabMic.setVisible (false);
     }
 
     // bandas
@@ -463,16 +460,6 @@ MainComponent::MainComponent()
         applyPending = true; savePending = true; lastChangeMs = juce::Time::getMillisecondCounter();
     };
     addChildComponent (roomPanel);
-
-    micPanel.setSettings (state.mic);
-    micPanel.onChanged = [this]
-    {
-        state.mic = micPanel.settings();
-        applyPending = true; savePending = true; lastChangeMs = juce::Time::getMillisecondCounter();
-    };
-    micPanel.onRefresh = [this] { refreshMicDevices(); micEngine.apply (state.mic); refreshMicStatus(); };
-    micPanel.onInstallCable = [this] { installCable(); };
-    addChildComponent (micPanel);
 
     // barra
     pill (saveBtn, {}, true);
@@ -833,20 +820,17 @@ void MainComponent::setTab (const juce::String& t)
         refreshTargetOverlay();
         return;
     }
-    state.tab = (t == "auto" || t == "easy" || (! kMobile && t == "room") || (! kMobile && t == "ir") || (! kMobile && t == "mic")) ? t : "bands";
+    state.tab = (t == "auto" || t == "easy" || (! kMobile && t == "room") || (! kMobile && t == "ir")) ? t : "bands";
     tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
     tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
     tabEasy.setToggleState (state.tab == "easy", juce::dontSendNotification);
     tabIr.setToggleState (state.tab == "ir", juce::dontSendNotification);
     tabRoom.setToggleState (state.tab == "room", juce::dontSendNotification);
-    tabMic.setToggleState (state.tab == "mic", juce::dontSendNotification);
     bands.setVisible (state.tab == "bands");
     autoPanel.setVisible (state.tab == "auto");
     easyPanel.setVisible (state.tab == "easy");
     irPanel.setVisible (state.tab == "ir");
     roomPanel.setVisible (state.tab == "room");
-    micPanel.setVisible (state.tab == "mic");
-    if (state.tab == "mic") { refreshMicDevices(); refreshMicStatus(); }
     frClear.setVisible (! state.fr.empty());
     refreshWaveletBar();
     refreshTargetOverlay();
@@ -1450,15 +1434,6 @@ void MainComponent::applyToApo()
     refreshAndroidUi();
     return;
    #endif
-    // microfone limpo: não depende do Equalizer APO. Só reaplica se algo mudou (a varredura de dispositivos é pesada).
-    if (! micAppliedValid || ! (micApplied == state.mic))
-    {
-        micApplied = state.mic;
-        micAppliedValid = true;
-        micEngine.apply (state.mic);
-        if (state.tab == "mic") refreshMicStatus();
-    }
-
     const auto& s = apo.status();
     if (! s.installed || ! s.writable || ! s.includePresent) return;
 
@@ -1497,79 +1472,6 @@ void MainComponent::applyToApo()
     refreshApoUi();
 }
 
-
-void MainComponent::refreshMicDevices()
-{
-    if (kMobile) return;
-    juce::StringArray ins, outs;
-    micEngine.scanDevices (ins, outs);
-    const auto cable = MicEngine::findCable (outs);
-    micPanel.setDevices (ins, outs, cable);
-    // o botão só existe no Windows e só enquanto não há cabo (nem durante a instalação, para não sumir no meio)
-   #if JUCE_WINDOWS
-    cableMissing = cable.isEmpty();
-    micPanel.setCableInstall (cableMissing || cableBusy, cableBusy);
-   #endif
-}
-
-void MainComponent::installCable()
-{
-   #if JUCE_WINDOWS
-    if (cableBusy) return;
-    cableBusy = true;
-    cableWatchLeft = 0;
-    micPanel.setCableInstall (true, true);
-    micPanel.setStatus (u8 ("Procurando a versão mais nova do VB-CABLE..."), false);
-    cableInstaller.start (
-        [this] (const juce::String& t) { micPanel.setStatus (t, false); },
-        [this] (const CableInstaller::Result& r)
-        {
-            cableBusy = false;
-            if (! r.ok)
-            {
-                refreshMicDevices();
-                micPanel.setStatus (r.message, ! r.cancelled);
-                return;
-            }
-            micPanel.setStatus (u8 ("Cabo instalado. Procurando o dispositivo..."), false);
-            cableWatchLeft = 20;   // ~40 s: o Windows demora um pouco para mostrar o dispositivo novo
-            watchCableAfterInstall();
-        });
-   #endif
-}
-
-// Depois de instalar: varre os dispositivos até o cabo aparecer; achando, liga o microfone limpo e some o aviso e o botão.
-void MainComponent::watchCableAfterInstall()
-{
-   #if JUCE_WINDOWS
-    refreshMicDevices();
-    if (! cableMissing)
-    {
-        cableWatchLeft = 0;
-        micEngine.apply (state.mic);
-        refreshMicStatus();
-        toast (u8 ("Cabo instalado e pronto."));
-        return;
-    }
-    if (--cableWatchLeft <= 0)
-    {
-        micPanel.setStatus (u8 ("O cabo foi instalado, mas o Windows ainda não o mostrou. Reinicie o Windows e abra o MadCatOTR de novo."), true);
-        return;
-    }
-    juce::Timer::callAfterDelay (2000, [safe = juce::Component::SafePointer<MainComponent> (this)]
-    {
-        if (safe != nullptr && safe->cableWatchLeft > 0) safe->watchCableAfterInstall();
-    });
-   #endif
-}
-
-void MainComponent::refreshMicStatus()
-{
-    if (kMobile) return;
-    if (cableBusy || cableWatchLeft > 0) return;   // durante a instalação, o status é o andamento dela
-    const auto st = micEngine.status();
-    micPanel.setStatus (st.text.isNotEmpty() ? st.text : u8 ("Desligado."), st.warn);
-}
 
 void MainComponent::refreshRoomInfo (double headroomDb, const juce::String& err)
 {
@@ -2413,8 +2315,6 @@ void MainComponent::timerCallback()
     }
     if (++ticks % 150 == 0)
     {
-        micEngine.poll();
-        if (state.tab == "mic") refreshMicStatus();
         const auto before = apo.status();
         apo.refresh (false);
         const auto& after = apo.status();
@@ -2558,7 +2458,7 @@ void MainComponent::resized()
     all.removeFromTop (10);
     auto tabs = all.removeFromTop (32);
     const int tw = 104;
-    for (auto* t : { &tabBands, &tabAuto, &tabEasy, &tabIr, &tabRoom, &tabMic }) { t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (6); }
+    for (auto* t : { &tabBands, &tabAuto, &tabEasy, &tabIr, &tabRoom }) { t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (6); }
     all.removeFromTop (8);
 
     auto content = all;
@@ -2574,7 +2474,6 @@ void MainComponent::resized()
     easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 180)));
     irPanel.setBounds (all);
     roomPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 190)));
-    micPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 300)));
 
     const int bw = 112;
     saveBtn.setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (8);
@@ -2616,8 +2515,8 @@ void MainComponent::setupPage()
     const auto children = getChildren();
     for (auto* c : children)
         if (c != &toastLbl && c != &busyLbl && c != &tooltips) page.addChildComponent (c);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &tabIr, &tabRoom, &tabMic, &saveAsBtn, &rateBox,
-                                                                        &othersBtn, &irPanel, &roomPanel, &micPanel })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tabIr, &tabRoom, &saveAsBtn, &rateBox,
+                                                                        &othersBtn, &irPanel, &roomPanel })
         c->setVisible (false);
 
     preSlider.setViewportIgnoreDragFlag (true);   // arrastar o preamp não rola a página

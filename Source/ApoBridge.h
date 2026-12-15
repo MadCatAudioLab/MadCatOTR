@@ -60,7 +60,6 @@ public:
 
     // Monta o arquivo inteiro: o EQ só nas saídas ("Stage: post-mix"). No fim volta ao estágio padrão,
     // para as linhas do config.txt que vêm depois do Include não mudarem de comportamento.
-    // (O microfone não passa mais pelo APO: ver MicEngine.)
     static juce::String composeText (const juce::String& eqText);
 
     // Microfones do Windows (nome, taxa, se o APO está neles).

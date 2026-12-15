@@ -14,23 +14,6 @@ struct StoredPreset
     bool builtIn = false;
 };
 
-// Microfone (só Windows): o próprio app captura o microfone, aplica volume e supressão de ruído (RNNoise) e manda
-// o resultado para um cabo de áudio virtual (VB-Cable), que vira o microfone nas chamadas. Não usa o Equalizer APO.
-struct MicSettings
-{
-    bool on = false;            // chave geral: desligada = nada no microfone
-    bool nsOn = true;           // supressão de ruído (RNNoise) ligada (vale quando a chave geral está ligada)
-    double gainDb = 0.0;        // volume do microfone (-20 a +20 dB); vale com ou sem a supressão
-    double vadPct = 85.0;       // limiar de voz: abaixo disso o som é silenciado
-    double graceMs = 200.0;     // quanto tempo o som fica aberto depois da última voz
-    double retroMs = 0.0;       // abre um pouco antes do começo da fala (acrescenta essa latência)
-    double mixPct = 100.0;      // 100% = só o som limpo; menos = mistura com o original
-    juce::String inName;        // microfone de entrada (vazio = o padrão do Windows)
-    juce::String outName;       // saída do som limpo (vazio = acha o cabo virtual sozinho)
-
-    bool operator== (const MicSettings&) const = default;
-};
-
 struct AppState
 {
     eq::Preset work;                 // o que está na tela e no APO
@@ -74,7 +57,6 @@ struct AppState
     juce::String updMode = "auto";
     juce::int64 updLast = 0;         // ms desde 1970 da última verificação que deu certo
 
-    MicSettings mic;
 
     juce::StringArray openGroups { "cus" };
     juce::String tab = "bands";

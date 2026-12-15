@@ -73,20 +73,6 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -ISource Tests/EqTests.cpp Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp Source/EasyFit.cpp -o eq_tests
           ./eq_tests
           ./eq_tests --dump | python3 Tests/check_apo.py
-      - name: Testes do microfone (voz + ventilador sintéticos, deriva de relógio)
-        run: |
-          git clone --depth 1 https://github.com/werman/noise-suppression-for-voice ns-src
-          git -C ns-src fetch --depth 1 origin 0b8c03b368ca609247a0cb65b0c8eb651759dd69
-          git -C ns-src checkout -q 0b8c03b368ca609247a0cb65b0c8eb651759dd69
-          R=ns-src/external/rnnoise
-          mkdir rn-obj
-          for f in celt_lpc denoise kiss_fft nnet nnet_default parse_lpcnet_weights pitch rnn rnnoise_tables rnnoise_data; do
-            gcc -O2 -msse4.1 -DDISABLE_DEBUG_FLOAT -I$R/include -I$R/src -c $R/src/$f.c -o rn-obj/$f.o
-          done
-          g++ -std=c++20 -O2 -Wall -Wextra -ISource -I$R/include Tests/MicTests.cpp Source/MicDsp.cpp rn-obj/*.o -o mic_tests
-          ./mic_tests
-          g++ -std=c++17 -Wall -Wextra Tests/CableUrlTests.cpp -o cable_url_tests
-          ./cable_url_tests
 
   windows:
     name: App Windows
@@ -119,8 +105,6 @@ jobs:
       - name: Testes
         run: |
           build\Release\eq_tests.exe
-          build\Release\mic_tests.exe
-          build\Release\cable_url_tests.exe
         shell: cmd
 
       - name: Abrir o app (teste de fumaça)
@@ -152,12 +136,6 @@ jobs:
           "O app seguiu aberto por 12 s."
           Stop-Process -Id $p.Id -Force
 
-      - name: Licença do RNNoise (vai no instalador e no .zip)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force build\rnnoise | Out-Null
-          Copy-Item build\_deps\nsv-src\external\rnnoise\COPYING build\rnnoise\RNNoise-COPYING.txt
-
       - name: Versão portátil (.zip)
         shell: pwsh
         run: |
@@ -165,7 +143,6 @@ jobs:
           $z = "build\portatil"
           New-Item -ItemType Directory -Force "$z\licenses" | Out-Null
           Copy-Item build\MadCatOTR_artefacts\Release\MadCatOTR.exe $z
-          Copy-Item build\rnnoise\RNNoise-COPYING.txt "$z\licenses"
           Compress-Archive -Path "$z\*" -DestinationPath "dist\MadCatOTR-${{ steps.ver.outputs.version }}-portatil.zip"
 
       - name: Baixar o Equalizer APO 1.4.2 (vai dentro do instalador)
@@ -183,7 +160,7 @@ jobs:
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
             if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           } else { $iscc = "iscc" }
-          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DBuildDir=$PWD\build\MadCatOTR_artefacts\Release" "/DApoSetup=$PWD\build\EqualizerAPO-x64-1.4.2.exe" "/DRnnoiseDir=$PWD\build\rnnoise" installer\MadCatOTR.iss
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DBuildDir=$PWD\build\MadCatOTR_artefacts\Release" "/DApoSetup=$PWD\build\EqualizerAPO-x64-1.4.2.exe" installer\MadCatOTR.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Guardar os arquivos desta execução
