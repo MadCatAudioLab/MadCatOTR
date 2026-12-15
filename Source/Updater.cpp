@@ -3,7 +3,7 @@
 
 namespace updater
 {
-static const char* kApi = "https://api.github.com/repos/MadCatAudioLab/MadCatOTR/releases?per_page=10";
+static const char* kApi = "https://api.github.com/repos/MadCatAudioLab/MadCatOTR/releases?per_page=30";
 
 int compareVersions (const juce::String& a, const juce::String& b)
 {
@@ -43,14 +43,12 @@ void check (std::function<void (Result)> done)
             if (auto* arr = v.getArray())
             {
                 // a mais nova que não é rascunho (as versões de teste são "pre-release" e contam)
+                // Windows e Android têm versões e Releases separadas ("v1.2.3-win" e "v1.2.3-android"):
+                // só contam as Releases que trazem o arquivo desta plataforma.
                 for (auto& rel : *arr)
                 {
                     if ((bool) rel["draft"]) continue;
-                    const auto tag = rel["tag_name"].toString();
-                    if (r.latest.isNotEmpty() && compareVersions (tag, r.latest) <= 0) continue;
-                    r.latest = tag.trimCharactersAtStart ("vV");
-                    r.pageUrl = rel["html_url"].toString();
-                    r.setupUrl = {};
+                    juce::String url;
                     if (auto* assets = rel["assets"].getArray())
                         for (auto& a : *assets)
                            #if JUCE_ANDROID
@@ -58,7 +56,13 @@ void check (std::function<void (Result)> done)
                            #else
                             if (a["name"].toString().endsWithIgnoreCase ("-setup.exe"))
                            #endif
-                                r.setupUrl = a["browser_download_url"].toString();
+                                url = a["browser_download_url"].toString();
+                    if (url.isEmpty()) continue;
+                    const auto tag = rel["tag_name"].toString();
+                    if (r.latest.isNotEmpty() && compareVersions (tag, r.latest) <= 0) continue;
+                    r.latest = tag.trimCharactersAtStart ("vV").upToFirstOccurrenceOf ("-", false, false);
+                    r.pageUrl = rel["html_url"].toString();
+                    r.setupUrl = url;
                 }
                 r.ok = r.latest.isNotEmpty();
                 r.newer = r.ok && compareVersions (r.latest, r.current) > 0;

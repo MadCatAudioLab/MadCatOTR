@@ -51,7 +51,9 @@ def main():
     a = ap.parse_args()
 
     cm = open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8").read()
-    version = re.search(r"project\(MadCatOTR VERSION ([0-9.]+)", cm).group(1)
+    # versão do Android: android/VERSION (a do Windows fica no CMakeLists.txt; cada um lança a sua)
+    version = open(os.path.join(ROOT, "android", "VERSION"), encoding="utf-8").read().strip()
+    assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "android/VERSION inválido: " + version
     major, minor, patch = (list(map(int, version.split("."))) + [0, 0, 0])[:3]
     version_code = major * 10000 + minor * 100 + patch
 

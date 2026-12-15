@@ -1,7 +1,9 @@
-# Compila o MadCatOTR para Windows e Android a cada push e pull request, a partir do mesmo código.
-# - Windows: instalador (.exe) e versão portátil (.zip). Android: APK (Projucer + Gradle).
-# - Lançar versão: mude a versão no CMakeLists.txt (vale para os dois) e envie para a main. Se ainda não existe
-#   a Release "v<versão>", ela é criada (com a tag) e recebe os arquivos dos dois. Tags "v*" à mão também publicam.
+# Compila o MadCatOTR para Windows e Android. As duas plataformas são independentes:
+# - Versões: Windows em project(MadCatOTR VERSION ...) do CMakeLists.txt; Android em android/VERSION.
+# - Releases e tags separadas: "v<versão>-win" (instalador e .zip) e "v<versão>-android" (APK).
+#   Mudou a versão de uma plataforma e enviou para a main -> sai só a Release dela. Tags "v*-win" / "v*-android"
+#   à mão também publicam a plataforma correspondente.
+# - Só compila a plataforma cujos arquivos mudaram (Source/, Resources/ e o resto do CMakeLists valem para as duas).
 # - O APK só entra na Release se estiver assinado com a chave do projeto (segredos ANDROID_KEYSTORE_B64 e
 #   ANDROID_KEYSTORE_PASS); sem eles, o APK de teste fica só nos artefatos da execução.
 name: build
@@ -9,7 +11,7 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*-win", "v*-android"]
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +19,50 @@ permissions:
   contents: write
 
 jobs:
+  changes:
+    name: O que mudou
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.f.outputs.windows }}
+      android: ${{ steps.f.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: f
+        env:
+          BASE_PR: ${{ github.event.pull_request.base.sha }}
+          BASE_PUSH: ${{ github.event.before }}
+        run: |
+          win=false; and=false
+          case "$GITHUB_REF" in
+            refs/tags/*-win) win=true ;;
+            refs/tags/*-android) and=true ;;
+            *)
+              base=""
+              [ "$GITHUB_EVENT_NAME" = pull_request ] && base="$BASE_PR"
+              [ "$GITHUB_EVENT_NAME" = push ] && base="$BASE_PUSH"
+              if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+                win=true; and=true   # workflow_dispatch, branch nova etc.: compila os dois
+              else
+                while read -r f; do
+                  case "$f" in
+                    "") ;;
+                    android/*|tools/make_jucer.py|.github/release-notes-android.md) and=true ;;
+                    installer/*|build.bat|Source/*_win.cpp|tools/prepare_rooms.py|.github/release-notes-windows.md) win=true ;;
+                    CMakeLists.txt)
+                      # só a linha da versão do Windows mudou -> só Windows
+                      win=true
+                      if git diff -U0 "$base" "$GITHUB_SHA" -- CMakeLists.txt | grep -E '^[+-][^+-]' | grep -vqE 'project\(MadCatOTR VERSION|^[+-]#'; then and=true; fi ;;
+                    Source/*|Resources/*|.github/workflows/*) win=true; and=true ;;
+                  esac
+                done <<< "$(git diff --name-only "$base" "$GITHUB_SHA")"
+              fi ;;
+          esac
+          echo "windows=$win" >> "$GITHUB_OUTPUT"
+          echo "android=$and" >> "$GITHUB_OUTPUT"
+          echo "Windows: $win | Android: $and"
+
   tests:
     name: Testes do núcleo (Linux)
     runs-on: ubuntu-latest
@@ -30,6 +76,8 @@ jobs:
 
   windows:
     name: App Windows
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +87,7 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(MadCatOTR VERSION ([0-9.]+)').Matches[0].Groups[1].Value
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          if ($env:GITHUB_REF -like 'refs/tags/v*-win') { $v = $env:GITHUB_REF_NAME.Substring(1) -replace '-win$','' }
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Cache do JUCE
@@ -90,6 +138,8 @@ jobs:
 
   android:
     name: App Android
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +147,8 @@ jobs:
       - name: Versão
         id: ver
         run: |
-          v=$(grep -oP 'project\(MadCatOTR VERSION \K[0-9.]+' CMakeLists.txt)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; fi
+          v=$(tr -d ' \r\n' < android/VERSION)
+          if [[ "$GITHUB_REF" == refs/tags/v*-android ]]; then v="${GITHUB_REF_NAME#v}"; v="${v%-android}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
@@ -182,10 +232,10 @@ jobs:
           name: MadCatOTR-${{ steps.ver.outputs.version }}-${{ steps.key.outputs.signed == 'true' && 'android' || 'android-teste' }}
           path: dist/*
 
-  release:
-    name: Publicar Release (Windows + Android)
-    needs: [windows, android]
-    if: startsWith(github.ref, 'refs/tags/v') || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')
+  release-windows:
+    name: Publicar Release Windows
+    needs: [changes, windows]
+    if: needs.changes.outputs.windows == 'true' && (startsWith(github.ref, 'refs/tags/v') || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -194,13 +244,13 @@ jobs:
         id: ver
         run: |
           v=$(grep -oP 'project\(MadCatOTR VERSION \K[0-9.]+' CMakeLists.txt)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v*-win ]]; then v="${GITHUB_REF_NAME#v}"; v="${v%-win}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Arquivos do Windows e do Android
+      - name: Arquivos do Windows
         uses: actions/download-artifact@v4
         with:
-          pattern: MadCatOTR-${{ steps.ver.outputs.version }}-*
+          pattern: MadCatOTR-${{ steps.ver.outputs.version }}-windows
           path: dist
           merge-multiple: true
 
@@ -211,27 +261,95 @@ jobs:
         run: |
           rm -f dist/*-android-teste.apk
           ls -la dist
-          tag="v$V"
+          if [ -z "$(ls -A dist)" ]; then echo "Nada para publicar (APK sem assinatura do projeto?)"; exit 0; fi
+          tag="v$V-win"
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            sed "s/{V}/$V/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+            sed "s/{V}/$V/g" .github/release-notes-windows.md > "$RUNNER_TEMP/notes.md"
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-              --title "MadCatOTR $V (test version / versão de testes)" --notes-file "$RUNNER_TEMP/notes.md"
+              --title "MadCatOTR Windows $V (test version / versão de testes)" --notes-file "$RUNNER_TEMP/notes.md"
           fi
-          # só anexa arquivos que ainda não estão na Release (por exemplo o APK, depois de criar os segredos)
           have=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for f in dist/*; do
             n=$(basename "$f")
             if ! grep -qxF "$n" <<< "$have"; then gh release upload "$tag" "$f" --repo "$GITHUB_REPOSITORY"; fi
           done
 
-      - name: Apagar as Releases anteriores (fica só a atual)
+      - name: Apagar as Releases anteriores do Windows (as do Android ficam)
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.ver.outputs.version }}
         run: |
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | while read -r t; do
-            if [ "$t" != "v$V" ]; then
-              echo "Apagando $t"
-              gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')
+          gh release view "v$V-win" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || exit 0
+          for t in $tags; do
+            if [[ "$t" == *-win && "$t" != "v$V-win" ]]; then
+              echo "Apagando $t"; gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
             fi
           done
+          # Releases antigas conjuntas ("v0.5.3", com os dois apps): só saem quando as duas plataformas já têm a sua
+          if grep -q -- '-win$' <<< "$tags" && grep -q -- '-android$' <<< "$tags"; then
+            for t in $tags; do
+              if [[ "$t" =~ ^v[0-9.]+$ ]]; then echo "Apagando $t (conjunta)"; gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; fi
+            done
+          fi
+
+  release-android:
+    name: Publicar Release Android
+    needs: [changes, android]
+    if: needs.changes.outputs.android == 'true' && (startsWith(github.ref, 'refs/tags/v') || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: ver
+        run: |
+          v=$(tr -d ' \r\n' < android/VERSION)
+          if [[ "$GITHUB_REF" == refs/tags/v*-android ]]; then v="${GITHUB_REF_NAME#v}"; v="${v%-android}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Arquivos do Android
+        uses: actions/download-artifact@v4
+        with:
+          pattern: MadCatOTR-${{ steps.ver.outputs.version }}-android*
+          path: dist
+          merge-multiple: true
+
+      - name: Criar a Release (se for versão nova) e anexar o que faltar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          rm -f dist/*-android-teste.apk
+          ls -la dist
+          if [ -z "$(ls -A dist)" ]; then echo "Nada para publicar (APK sem assinatura do projeto?)"; exit 0; fi
+          tag="v$V-android"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            sed "s/{V}/$V/g" .github/release-notes-android.md > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "MadCatOTR Android $V (test version / versão de testes)" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          have=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for f in dist/*; do
+            n=$(basename "$f")
+            if ! grep -qxF "$n" <<< "$have"; then gh release upload "$tag" "$f" --repo "$GITHUB_REPOSITORY"; fi
+          done
+
+      - name: Apagar as Releases anteriores do Android (as do Windows ficam)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')
+          gh release view "v$V-android" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || exit 0
+          for t in $tags; do
+            if [[ "$t" == *-android && "$t" != "v$V-android" ]]; then
+              echo "Apagando $t"; gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            fi
+          done
+          # Releases antigas conjuntas ("v0.5.3", com os dois apps): só saem quando as duas plataformas já têm a sua
+          if grep -q -- '-win$' <<< "$tags" && grep -q -- '-android$' <<< "$tags"; then
+            for t in $tags; do
+              if [[ "$t" =~ ^v[0-9.]+$ ]]; then echo "Apagando $t (conjunta)"; gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; fi
+            done
+          fi

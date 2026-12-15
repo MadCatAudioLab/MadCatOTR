@@ -6,7 +6,7 @@
 
 **OTR = On the Roof.** A native equalizer for **Windows** (system-wide audio through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)) and **Android** (all apps, through Android's own equalizer), with the Auto EQ, the targets and the look of [MadCatEQ](https://github.com/MadCatAudioLab/MadCatEQ).
 
-> ⚠️ **Initial test version (0.5.3).** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
+> ⚠️ **Initial test version.** It works, but it may still have bugs and change a lot. If something goes wrong, open an [issue](../../issues) describing what you did (a screenshot helps a lot).
 
 ## Install
 
@@ -48,7 +48,7 @@ Everything you need to change, build and release is in **[docs/DEVELOPMENT.md](d
 - **Build on Windows:** Visual Studio 2022 (with *Desktop development with C++*) + CMake, then run `build.bat`.
 - **One code base for both:** Windows and Android use the same C++/JUCE code (EQ, Auto EQ, screen); only the audio bridge changes (`ApoBridge` on Windows, `AndroidEq` + `android/java` on Android).
 - **Every push** to GitHub builds both apps, runs the tests and produces the installer, the `.zip` and the APK (*Actions* tab).
-- **Release a version:** change the version in `CMakeLists.txt` and push to `main`. One Release is published automatically with the Windows and Android files.
+- **Release a version:** Windows and Android are released separately. Windows: change the version in `CMakeLists.txt`; Android: change `android/VERSION`. Push to `main` and only that platform's Release is published (`v<version>-win` or `v<version>-android`).
 
 ## Credits and licenses
 
