@@ -2633,7 +2633,7 @@ void MainComponent::layoutPage()
     const auto g = take (juce::jlimit (230, 340, w * 80 / 100), 6);
     graph.setBounds (g);
     auto corner = juce::Rectangle<int> (g.getRight() - 36, g.getY() + 6, 30, 30);
-    for (auto* b : { &csvBtn, &resetBtn, &anchorBtn, &lockBtn }) { b->setBounds (corner); corner.translate (-34, 0); }
+    for (auto* b : { &lockBtn, &csvBtn, &resetBtn, &anchorBtn }) { b->setBounds (corner); corner.translate (-34, 0); }
     diskBtn.setBounds (g.getRight() - 38, g.getBottom() - 56, 32, 32);
     clipLbl.setBounds (g.getX() + 8, g.getBottom() - 48, g.getWidth() - 52, 20);
 
