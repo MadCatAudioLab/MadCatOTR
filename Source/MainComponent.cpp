@@ -485,7 +485,8 @@ MainComponent::MainComponent()
     // barra
     pill (saveBtn, {}, true);
     saveBtn.setTooltip (u8 ("Salva o que está na tela.\nCom um preset seu selecionado, atualiza esse preset; senão cria um novo.  (Ctrl+S)"));
-    saveBtn.onClick = [this] { savePreset (false); };
+    // celular: o Salvar sempre cria um Custom novo; quem salva por cima é o disquete do gráfico
+    saveBtn.onClick = [this] { if (kMobile) saveAsNew(); else savePreset (false); };
     saveAsBtn.setTooltip (u8 ("Salva como um preset novo, com nome."));
     saveAsBtn.onClick = [this] { savePreset (true); };
     importBtn.setTooltip (u8 (".txt de PEQ (AutoEQ ParametricEQ, Squiglink, Equalizer APO) ou Wavelet (GraphicEQ).\nCada arquivo vira um preset."));
@@ -1911,6 +1912,25 @@ static juce::String easyName (const std::vector<eq::Band>& bands)
         for (auto& b : bands)
             if (easyeq::areaOf (b.easy) == a) { n.add (easyeq::label (a, easyeq::optionOf (b.easy))); break; }
     return n.joinIntoString (" + ");
+}
+
+// Celular: sempre um Custom novo (nunca por cima). Pede o nome nos mesmos casos do Salvar; senão usa o
+// nome sugerido, com número no fim se já existir.
+void MainComponent::saveAsNew()
+{
+    if (genName.isNotEmpty() || state.selectedId.startsWith ("tg:") || state.selectedId.startsWith ("raw:"))
+    {
+        savePreset (true);
+        return;
+    }
+    const auto base = suggestedName();
+    auto taken = [this] (const juce::String& n)
+    {
+        return std::any_of (state.presets.begin(), state.presets.end(), [&] (auto& p) { return u8 (p.preset.name) == n; });
+    };
+    auto name = base;
+    for (int i = 2; taken (name); ++i) name = base + " " + juce::String (i);
+    createCustom (name);
 }
 
 void MainComponent::quickSave()

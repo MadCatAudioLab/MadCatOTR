@@ -217,6 +217,7 @@ private:
     EqGraph graph;
     juce::TextButton csvBtn, anchorBtn, resetBtn, diskBtn;
     void quickSave();   // disquete: salva o gráfico em Custom, sem perguntar o nome
+    void saveAsNew();   // Salvar no celular: sempre um Custom novo
     // Âncora como A/B: ligada = preset original na tela; desligar volta à última edição (anchorEdit).
     bool anchorOn = false, anchorApplying = false;
     eq::Preset anchorEdit;
