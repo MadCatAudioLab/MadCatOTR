@@ -12,6 +12,7 @@
 #ifndef ApoSetup
   #define ApoSetup "..\build\EqualizerAPO-x64-1.4.2.exe"
 #endif
+; pasta com RNNoise-COPYING.txt (licença do RNNoise, BSD)
 #ifndef RnnoiseDir
   #define RnnoiseDir "..\build\rnnoise"
 #endif
@@ -65,17 +66,16 @@ en.ApoInfo=MadCatOTR uses Equalizer APO to process audio, and it is not installe
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
 
 [InstallDelete]
-; até a 0.7.0 ia a versão mono, que só tratava um canal do microfone
+; até a 0.7.1 a supressão de ruído era um plugin carregado pelo Equalizer APO; agora o próprio app faz isso
 Type: files; Name: "{app}\rnnoise_mono.dll"
+Type: files; Name: "{app}\rnnoise_stereo.dll"
+Type: files; Name: "{app}\licenses\LICENSE-noise-suppression-for-voice.txt"
+Type: files; Name: "{app}\licenses\SOURCE-noise-suppression-for-voice.txt"
 
 [Files]
 Source: "{#BuildDir}\MadCatOTR.exe"; DestDir: "{app}"; Flags: ignoreversion
-; supressão de ruído do microfone: RNNoise suppression for voice (werman, GPL v3), carregado pelo Equalizer APO
-; o APO (audiodg) mantém a DLL aberta enquanto o microfone está em uso: mesma versão = não copia; versão nova
-; ocupada = troca no próximo reinício, sem travar a instalação
-Source: "{#RnnoiseDir}\rnnoise_stereo.dll"; DestDir: "{app}"; Flags: restartreplace uninsrestartdelete
-Source: "{#RnnoiseDir}\LICENSE-noise-suppression-for-voice.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
-Source: "{#RnnoiseDir}\SOURCE.txt"; DestDir: "{app}\licenses"; DestName: "SOURCE-noise-suppression-for-voice.txt"; Flags: ignoreversion
+; supressão de ruído do microfone: RNNoise (Xiph, BSD), compilado dentro do MadCatOTR.exe; aqui só a licença
+Source: "{#RnnoiseDir}\RNNoise-COPYING.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "third_party\EqualizerAPO-License.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\Resources\rooms\LICENSE-RealRoomBRIRs.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 ; Equalizer APO (GPL v2, de Jonas Thedering; código-fonte em https://sourceforge.net/projects/equalizerapo/files/)

@@ -1,6 +1,5 @@
 #include "ApoBridge.h"
 #include "I18n.h"
-#include "PresetStore.h"
 
 #if JUCE_WINDOWS
 bool madcatRunElevatedGrant (const wchar_t* dirPath, unsigned long& exitCode);   // ApoElevate_win.cpp
@@ -329,62 +328,11 @@ bool ApoBridge::launchDeviceSelectorNow()
    #endif
 }
 
-// Versão estéreo: a "mono" só escreve o canal 1, e o APO deixa passar o som original nos outros (microfone de 2 canais).
-juce::File ApoBridge::rnnoiseDll()
+juce::String ApoBridge::composeText (const juce::String& eqText)
 {
-    if (auto env = juce::SystemStats::getEnvironmentVariable ("MADCATOTR_RNNOISE_DLL", {}); env.isNotEmpty())
-        return juce::File (env);
-    return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("rnnoise_stereo.dll");
-}
-
-// Estado do plugin no formato do JUCE (copyXmlToBinary): "VC2!", tamanho do texto, XML do
-// AudioProcessorValueTreeState e um zero. Os valores vão nas unidades do plugin (não normalizados).
-// Usamos o estado e não os nomes dos parâmetros porque o VST2 corta os nomes em 32 letras.
-juce::String ApoBridge::rnnoiseChunk (const MicSettings& mic)
-{
-    const double vad = juce::jlimit (0.0, 1.0, mic.vadPct / 100.0);
-    const int grace = juce::jlimit (0, 500, juce::roundToInt (mic.graceMs / 10.0));      // unidades de 10 ms
-    const int retro = juce::jlimit (0, 10, juce::roundToInt (mic.retroMs / 10.0));
-    const double mix = juce::jlimit (0.0, 1.0, mic.mixPct / 100.0);
-    juce::String xml;
-    xml << "<RNNoise>"
-        << "<PARAM id=\"vad_threshold\" value=\"" << juce::String (vad, 3) << "\"/>"
-        << "<PARAM id=\"vad_grace_period\" value=\"" << grace << "\"/>"
-        << "<PARAM id=\"vad_retroactive_grace_period\" value=\"" << retro << "\"/>"
-        << "<PARAM id=\"mix\" value=\"" << juce::String (mix, 3) << "\"/>"
-        << "</RNNoise>";
-    juce::MemoryOutputStream out;
-    const auto utf8 = xml.toRawUTF8();
-    const auto len = std::strlen (utf8);
-    out.writeInt ((int) 0x21324356);
-    out.writeInt ((int) len);
-    out.write (utf8, len);
-    out.writeByte (0);
-    return juce::Base64::toBase64 (out.getData(), out.getDataSize());
-}
-
-juce::String ApoBridge::composeText (const juce::String& eqText, const MicSettings& mic, const juce::File& dll)
-{
-    auto num = [] (double v, int dec) { return juce::String (v, dec); };
     juce::String t;
-    t << "Stage: post-mix\n" << eqText.trimEnd() << "\n\n";
-
-    t << "# Microfone (aba Microfone do MadCatOTR)\n"
-      << "Channel: all\n"
-      << "Stage: capture\n";
-    bool any = false;
-    if (mic.on && std::abs (mic.gainDb) >= 0.05)
-    {
-        t << "Preamp: " << num (mic.gainDb, 1) << " dB\n";
-        any = true;
-    }
-    if (mic.on && mic.nsOn && dll.existsAsFile())
-    {
-        t << "VSTPlugin: Library \"" << dll.getFullPathName() << "\" ChunkData \"" << rnnoiseChunk (mic) << "\"\n";
-        any = true;
-    }
-    if (! any) t << (mic.on ? "# (nada no microfone)\n" : "# (microfone desligado no MadCatOTR)\n");
-    t << "Stage: post-mix capture\n";
+    t << "Stage: post-mix\n" << eqText.trimEnd() << "\n\n"
+      << "Stage: post-mix capture\n";
     return t;
 }
 

@@ -5,6 +5,7 @@
 #include "I18n.h"
 #include "PhoneImage.h"
 #include "ApoBridge.h"
+#include "MicEngine.h"
 #include "AndroidEq.h"
 #include "AutoEqService.h"
 #include "BandList.h"
@@ -237,6 +238,10 @@ private:
     IrPanel irPanel;
     RoomPanel roomPanel;
     MicPanel micPanel;
+    MicEngine micEngine;
+    MicSettings micApplied;
+    bool micAppliedValid = false;
+    void refreshMicDevices();
     void refreshMicStatus();
     void refreshRoomInfo (double headroomDb, const juce::String& err);
     // engrenagem: fone completo, atualização e reset (paridade com o MadCatEQ)

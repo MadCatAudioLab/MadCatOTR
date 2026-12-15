@@ -73,54 +73,22 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -ISource Tests/EqTests.cpp Source/EqCore.cpp Source/FrCurve.cpp Source/Squig.cpp Source/EasyFit.cpp -o eq_tests
           ./eq_tests
           ./eq_tests --dump | python3 Tests/check_apo.py
-
-  # Supressão de ruído do microfone: plugin VST2 "RNNoise suppression for voice" (werman, GPL v3), compilado
-  # aqui a partir do commit fixo da tag (vale como a conferência de hash do APO). Fica no cache depois da 1ª vez.
-  rnnoise:
-    name: Plugin RNNoise (VST2)
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
-    runs-on: windows-2022
-    env:
-      NS_TAG: v1.22
-      NS_SHA: 0b8c03b368ca609247a0cb65b0c8eb651759dd69
-    steps:
-      - name: Cache do plugin
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: rnnoise
-          key: rnnoise-v1.22-0b8c03b3-stereo-1-static
-
-      - name: Compilar (MSVC, x64)
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
+      - name: Testes do microfone (voz + ventilador sintéticos, deriva de relógio)
         run: |
-          git clone --depth 1 -b $env:NS_TAG https://github.com/werman/noise-suppression-for-voice ns-src
-          $sha = git -C ns-src rev-parse HEAD
-          if ($sha -ne $env:NS_SHA) { throw "Commit do noise-suppression-for-voice diferente do esperado: $sha" }
-          # Runtime do Visual C++ dentro da DLL: com ele de fora, o APO (audiodg) não carrega o plugin em PC sem o
-          # Redistributable (ou com um antigo), e a supressão simplesmente não acontece, sem aviso.
-          cmake -S ns-src -B ns-build -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DBUILD_FOR_RELEASE=ON -DBUILD_TESTS=OFF -DBUILD_VST_PLUGIN=ON `
-            -DBUILD_VST3_PLUGIN=OFF -DBUILD_LV2_PLUGIN=OFF -DBUILD_LADSPA_PLUGIN=OFF -DBUILD_AU_PLUGIN=OFF -DBUILD_AUV3_PLUGIN=OFF
-          cmake --build ns-build --config Release --target rnnoise_juce_plugin_stereo_VST --parallel
-          New-Item -ItemType Directory -Force rnnoise | Out-Null
-          $dll = Get-ChildItem -Recurse ns-build -Filter rnnoise_stereo.dll | Select-Object -First 1
-          if (-not $dll) { throw "rnnoise_stereo.dll não foi gerado" }
-          if (Select-String -Path $dll.FullName -Pattern 'MSVCP140|VCRUNTIME140' -Encoding ascii -Quiet) { throw "rnnoise_stereo.dll ainda depende do Visual C++ Redistributable" }
-          Copy-Item $dll.FullName rnnoise\rnnoise_stereo.dll
-          Copy-Item ns-src\LICENSE rnnoise\LICENSE-noise-suppression-for-voice.txt
-          "noise-suppression-for-voice $env:NS_TAG ($env:NS_SHA): https://github.com/werman/noise-suppression-for-voice" | Out-File rnnoise\SOURCE.txt -Encoding utf8
-          Get-ChildItem rnnoise
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rnnoise-plugin
-          path: rnnoise/*
+          git clone --depth 1 https://github.com/werman/noise-suppression-for-voice ns-src
+          git -C ns-src fetch --depth 1 origin 0b8c03b368ca609247a0cb65b0c8eb651759dd69
+          git -C ns-src checkout -q 0b8c03b368ca609247a0cb65b0c8eb651759dd69
+          R=ns-src/external/rnnoise
+          mkdir rn-obj
+          for f in celt_lpc denoise kiss_fft nnet nnet_default parse_lpcnet_weights pitch rnn rnnoise_tables rnnoise_data; do
+            gcc -O2 -msse4.1 -DDISABLE_DEBUG_FLOAT -I$R/include -I$R/src -c $R/src/$f.c -o rn-obj/$f.o
+          done
+          g++ -std=c++20 -O2 -Wall -Wextra -ISource -I$R/include Tests/MicTests.cpp Source/MicDsp.cpp rn-obj/*.o -o mic_tests
+          ./mic_tests
 
   windows:
     name: App Windows
-    needs: [changes, rnnoise]
+    needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     steps:
@@ -138,7 +106,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/_deps
-          key: juce-9.0.7-${{ runner.os }}
+          key: deps-juce-9.0.7-nsv-0b8c03b3-${{ runner.os }}
 
       - name: Configurar (CMake + Visual Studio)
         run: cmake -B build -A x64
@@ -147,14 +115,16 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Testes
-        run: build\Release\eq_tests.exe
+        run: |
+          build\Release\eq_tests.exe
+          build\Release\mic_tests.exe
         shell: cmd
 
-      - name: Plugin RNNoise
-        uses: actions/download-artifact@v4
-        with:
-          name: rnnoise-plugin
-          path: build/rnnoise
+      - name: Licença do RNNoise (vai no instalador e no .zip)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build\rnnoise | Out-Null
+          Copy-Item build\_deps\nsv-src\external\rnnoise\COPYING build\rnnoise\RNNoise-COPYING.txt
 
       - name: Versão portátil (.zip)
         shell: pwsh
@@ -162,9 +132,8 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $z = "build\portatil"
           New-Item -ItemType Directory -Force "$z\licenses" | Out-Null
-          Copy-Item build\MadCatOTR_artefacts\Release\MadCatOTR.exe, build\rnnoise\rnnoise_stereo.dll $z
-          Copy-Item build\rnnoise\LICENSE-noise-suppression-for-voice.txt, build\rnnoise\SOURCE.txt "$z\licenses"
-          Rename-Item "$z\licenses\SOURCE.txt" "SOURCE-noise-suppression-for-voice.txt"
+          Copy-Item build\MadCatOTR_artefacts\Release\MadCatOTR.exe $z
+          Copy-Item build\rnnoise\RNNoise-COPYING.txt "$z\licenses"
           Compress-Archive -Path "$z\*" -DestinationPath "dist\MadCatOTR-${{ steps.ver.outputs.version }}-portatil.zip"
 
       - name: Baixar o Equalizer APO 1.4.2 (vai dentro do instalador)

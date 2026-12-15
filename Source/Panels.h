@@ -200,7 +200,7 @@ private:
     juce::OwnedArray<Caption> caps;
 };
 
-// Aba Microfone (só Windows): supressão de ruído RNNoise e volume, pelo Equalizer APO no microfone.
+// Aba Microfone (só Windows): volume e supressão de ruído (RNNoise) na voz, enviados a um cabo de áudio virtual.
 class MicPanel : public juce::Component
 {
 public:
@@ -210,10 +210,12 @@ public:
 
     void setSettings (const MicSettings& m);
     MicSettings settings() const;
-    // Situação dos microfones e do plugin (texto já pronto) e se há algo a resolver (fica em destaque).
+    // Microfones e saídas do Windows para as listas; "cable" é o cabo virtual que será usado se a saída ficar em Automático.
+    void setDevices (const juce::StringArray& inputs, const juce::StringArray& outputs, const juce::String& cable);
+    // Situação (texto já pronto) e se há algo a resolver (fica em destaque).
     void setStatus (const juce::String& text, bool warn);
 
-    std::function<void()> onChanged, onDeviceSelector, onWindowsSound;
+    std::function<void()> onChanged, onRefresh;
 
 private:
     struct Row
@@ -225,12 +227,16 @@ private:
     void setupRow (Row& r, double lo, double hi, double step, double dbl, std::function<juce::String (double)> fmt,
                    const juce::String& tip);
     void refreshEnabled();
+    void fillBoxes();
 
     Switch master, ns;
     Row gain, vad, grace, retro, mix;
     juce::Label status, note, masterLbl, nsLbl;
     bool statusWarn = false;
-    juce::TextButton devSel { u8 ("Abrir o Device Selector") }, winSound { u8 ("Microfones do Windows") };
+    juce::ComboBox inBox, outBox;
+    juce::StringArray ins, outs;
+    juce::String selIn, selOut, cableName;
+    juce::TextButton refreshBtn { u8 ("Atualizar lista") };
     juce::OwnedArray<Caption> caps;
 };
 

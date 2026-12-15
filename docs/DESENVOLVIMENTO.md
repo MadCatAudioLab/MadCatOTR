@@ -26,8 +26,10 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | `Source/FrCurve.*` | Leitura de arquivos de FR (txt/csv), média L/R. |
 | `Source/Targets.*` | Lista de targets (vem de `Resources/targets.json`), marcas, presets prontos e tabela do EasyEQ. |
 | `Source/AutoEqService.*` | Liga o motor à interface: cálculo dos presets por target em segundo plano, Auto EQ manual, EasyEQ. |
-| `Source/ApoBridge.*` | Tudo que toca no Equalizer APO: achar a pasta, gravar, Include, backup, desativar outras linhas, desinstalar. Monta o arquivo: EQ em `Stage: post-mix` (saídas) e microfone em `Stage: capture` (`Preamp` + `VSTPlugin` do RNNoise com `ChunkData`). |
-| `Source/MicInfo.h`, `Source/ApoElevate_win.cpp` | Microfones do Windows lidos do registro: nome, taxa e se o APO está neles. |
+| `Source/ApoBridge.*` | Tudo que toca no Equalizer APO: achar a pasta, gravar, Include, backup, desativar outras linhas, desinstalar. Monta o arquivo: só o EQ, em `Stage: post-mix` (saídas). O microfone não passa mais pelo APO. |
+| `Source/MicDsp.*` | Voz do microfone, C++ puro (sem JUCE): volume, RNNoise, porta de voz (limiar, "segurar", "abrir antes"), mistura, e a fila `DriftFifo` entre os relógios do microfone e da saída. Testes em `Tests/MicTests.cpp` (voz + ventilador sintéticos, deriva ±300 ppm). |
+| `Source/MicEngine.*` | Abre o microfone e o cabo virtual (dois `AudioDeviceManager`, WASAPI compartilhado a 48 kHz) e liga ao `MicDsp`. No Android é um vazio. |
+| `Source/MicInfo.h`, `Source/ApoElevate_win.cpp` | Microfones do Windows lidos do registro: nome, taxa e se o APO está neles (a aba Microfone não usa mais). |
 | `Source/ApoElevate_win.cpp` | Pede UAC uma vez para liberar a pasta do APO (só se o instalador não tiver liberado). |
 | `Source/IrStore.*` | IRs: guarda os `.wav`, converte para a taxa do dispositivo e gera as linhas `Convolution:`. |
 | `Source/RoomSim.*` | Simulação de monitores (aba Sala): carrega as salas embutidas, mistura som direto e sala, nivela o volume, calcula a folga anti-clipping, grava 4 `.wav` mono e as linhas `Copy`/`Convolution`. |
@@ -40,7 +42,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | `Source/Theme.*` | Cores (claro/escuro), fontes, ícones e desenho dos controles. |
 | `Resources/` | Gato (fundo), ícone, targets, salas (`Resources/rooms`, geradas por `tools/prepare_rooms.py`). Arquivos aqui entram no `.exe` via `juce_add_binary_data` no `CMakeLists.txt`. |
 | `Tests/` | Testes do núcleo e conferências contra o APO e contra o MadCatEQ. |
-| `installer/MadCatOTR.iss` | Instalador (Inno Setup). Leva o `rnnoise_stereo.dll`, que o job `rnnoise` do CI compila do noise-suppression-for-voice v1.22 (commit conferido). |
+| `installer/MadCatOTR.iss` | Instalador (Inno Setup). O RNNoise vai compilado dentro do `.exe` (CMake baixa as fontes do noise-suppression-for-voice, commit fixo); o instalador leva só a licença dele. |
 | `.github/workflows/build.yml` | Build automático no Windows, instalador, `.zip` e Release. |
 
 ## Onde mexer

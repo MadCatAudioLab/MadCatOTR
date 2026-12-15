@@ -369,7 +369,7 @@ MainComponent::MainComponent()
     tabIr.onClick = [this] { setTab ("ir"); };
     tabRoom.onClick = [this] { setTab ("room"); };
     tabMic.onClick = [this] { setTab ("mic"); };
-    tabMic.setTooltip (u8 ("Microfone: supressão de ruído (RNNoise) e volume, pelo Equalizer APO."));
+    tabMic.setTooltip (u8 ("Microfone: volume e supressão de ruído (RNNoise), enviados a um cabo de áudio virtual."));
     tabRoom.setTooltip (u8 ("Simulação de monitores: ouça o fone como duas caixas de som em uma sala real."));
     tabAuto.setTooltip (u8 ("Auto EQ (o mesmo do squiglink): gera bandas a partir da FR do fone e de um target.\n")
                             + u8 ("Também ajusta as restrições e a normalização dos presets dos targets."));
@@ -470,16 +470,7 @@ MainComponent::MainComponent()
         state.mic = micPanel.settings();
         applyPending = true; savePending = true; lastChangeMs = juce::Time::getMillisecondCounter();
     };
-    micPanel.onDeviceSelector = [this]
-    {
-        if (! apo.openDeviceSelector()) toast (u8 ("Device Selector do Equalizer APO não encontrado."), true);
-    };
-    micPanel.onWindowsSound = []
-    {
-       #if JUCE_WINDOWS
-        juce::File::getSpecialLocation (juce::File::windowsSystemDirectory).getChildFile ("control.exe").startAsProcess ("mmsys.cpl,,1");
-       #endif
-    };
+    micPanel.onRefresh = [this] { refreshMicDevices(); micEngine.apply (state.mic); refreshMicStatus(); };
     addChildComponent (micPanel);
 
     // barra
@@ -854,7 +845,7 @@ void MainComponent::setTab (const juce::String& t)
     irPanel.setVisible (state.tab == "ir");
     roomPanel.setVisible (state.tab == "room");
     micPanel.setVisible (state.tab == "mic");
-    if (state.tab == "mic") refreshMicStatus();
+    if (state.tab == "mic") { refreshMicDevices(); refreshMicStatus(); }
     frClear.setVisible (! state.fr.empty());
     refreshWaveletBar();
     refreshTargetOverlay();
@@ -1458,6 +1449,15 @@ void MainComponent::applyToApo()
     refreshAndroidUi();
     return;
    #endif
+    // microfone limpo: não depende do Equalizer APO. Só reaplica se algo mudou (a varredura de dispositivos é pesada).
+    if (! micAppliedValid || ! (micApplied == state.mic))
+    {
+        micApplied = state.mic;
+        micAppliedValid = true;
+        micEngine.apply (state.mic);
+        if (state.tab == "mic") refreshMicStatus();
+    }
+
     const auto& s = apo.status();
     if (! s.installed || ! s.writable || ! s.includePresent) return;
 
@@ -1488,8 +1488,7 @@ void MainComponent::applyToApo()
     else
         text = "# EQ e IRs desligados no MadCatOTR (bypass)\n";
 
-    // o microfone não depende do liga/desliga do EQ
-    text = ApoBridge::composeText (text, state.mic, ApoBridge::rnnoiseDll());
+    text = ApoBridge::composeText (text);
 
     juce::String err;
     if (! apo.writeEq (text, err)) { apoError = err; apo.refresh(); }
@@ -1498,51 +1497,19 @@ void MainComponent::applyToApo()
 }
 
 
+void MainComponent::refreshMicDevices()
+{
+    if (kMobile) return;
+    juce::StringArray ins, outs;
+    micEngine.scanDevices (ins, outs);
+    micPanel.setDevices (ins, outs, MicEngine::findCable (outs));
+}
+
 void MainComponent::refreshMicStatus()
 {
     if (kMobile) return;
-    juce::StringArray lines;
-    bool warn = false;
-    const auto& st = apo.status();
-    if (! st.installed || ! st.includePresent)
-    {
-        lines.add (u8 ("Ative o MadCatOTR no Equalizer APO primeiro (botão no alto)."));
-        warn = true;
-    }
-    if (state.mic.on && state.mic.nsOn && ! ApoBridge::rnnoiseDll().existsAsFile())
-    {
-        lines.add (u8 ("Plugin RNNoise não encontrado (") + ApoBridge::rnnoiseDll().getFileName()
-                   + u8 ("). Reinstale o MadCatOTR."));
-        warn = true;
-    }
-    const auto mics = ApoBridge::listMics();
-    bool anyApo = false;
-    for (auto& m : mics)
-    {
-        juce::String l = juce::String (m.name.c_str());
-        if (l.isEmpty()) l = u8 ("Microfone");
-        l << ": ";
-        if (! m.apo) l << u8 ("sem o Equalizer APO");
-        else
-        {
-            anyApo = true;
-            l << u8 ("com o Equalizer APO");
-            if (m.rate != 0 && m.rate != 48000)
-            {
-                l << ", " << juce::String (m.rate / 1000.0, 1) << u8 (" kHz: mude para 48 kHz");
-                warn = true;
-            }
-            else if (m.rate == 48000) l << ", 48 kHz";
-        }
-        lines.add (l);
-    }
-    if (mics.empty()) { lines.add (u8 ("Nenhum microfone ativo encontrado.")); warn = true; }
-    else if (! anyApo)
-    {
-        lines.add (u8 ("O Equalizer APO não está em nenhum microfone: abra o Device Selector, aba Capture, marque o microfone e reinicie o Windows."));
-        warn = true;
-    }
-    micPanel.setStatus (lines.joinIntoString ("\n"), warn);
+    const auto st = micEngine.status();
+    micPanel.setStatus (st.text.isNotEmpty() ? st.text : u8 ("Desligado."), st.warn);
 }
 
 void MainComponent::refreshRoomInfo (double headroomDb, const juce::String& err)
@@ -2387,6 +2354,7 @@ void MainComponent::timerCallback()
     }
     if (++ticks % 150 == 0)
     {
+        micEngine.poll();
         if (state.tab == "mic") refreshMicStatus();
         const auto before = apo.status();
         apo.refresh (false);
@@ -2547,7 +2515,7 @@ void MainComponent::resized()
     easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 180)));
     irPanel.setBounds (all);
     roomPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 190)));
-    micPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 250)));
+    micPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 300)));
 
     const int bw = 112;
     saveBtn.setBounds (bar.removeFromLeft (bw)); bar.removeFromLeft (8);

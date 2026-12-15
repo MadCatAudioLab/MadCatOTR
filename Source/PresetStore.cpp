@@ -140,6 +140,8 @@ AppState fromVar (const juce::var& v)
         s.mic.graceMs = juce::jlimit (0.0, 5000.0, (double) mv.getProperty ("graceMs", 200.0));
         s.mic.retroMs = juce::jlimit (0.0, 100.0, (double) mv.getProperty ("retroMs", 0.0));
         s.mic.mixPct = juce::jlimit (0.0, 100.0, (double) mv.getProperty ("mixPct", 100.0));
+        s.mic.inName = mv.getProperty ("inName", "").toString();
+        s.mic.outName = mv.getProperty ("outName", "").toString();
     }
     s.updMode = v.getProperty ("updMode", "auto").toString();
     s.updLast = (juce::int64) v.getProperty ("updLast", 0);
@@ -206,6 +208,8 @@ juce::var toVar (const AppState& s)
         m->setProperty ("graceMs", s.mic.graceMs);
         m->setProperty ("retroMs", s.mic.retroMs);
         m->setProperty ("mixPct", s.mic.mixPct);
+        m->setProperty ("inName", s.mic.inName);
+        m->setProperty ("outName", s.mic.outName);
         o->setProperty ("mic", juce::var (m));
     }
     o->setProperty ("updMode", s.updMode);

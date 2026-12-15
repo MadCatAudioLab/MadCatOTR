@@ -1085,13 +1085,13 @@ MicPanel::MicPanel()
     masterLbl.setJustificationType (juce::Justification::centredRight);
     nsLbl.setText (u8 ("Supressão de ruído (RNNoise)"), juce::dontSendNotification);
     master.setButtonText (u8 ("Ligado"));
-    master.setTooltip (u8 ("Liga ou desliga tudo o que o MadCatOTR faz no microfone (supressão de ruído e volume)."));
+    master.setTooltip (u8 ("Liga ou desliga o microfone limpo: o MadCatOTR abre o microfone, limpa a voz e manda para o cabo virtual."));
     master.onClick = [this] { refreshEnabled(); if (onChanged) onChanged(); };
     master.getProperties().set ("bold", true);
     addAndMakeVisible (master);
 
     ns.setButtonText (u8 ("Supressão de ruído (RNNoise)"));
-    ns.setTooltip (u8 ("Tira do microfone o que não é voz: ventilador, teclado, ar-condicionado, rua."));
+    ns.setTooltip (u8 ("Tira do microfone o que não é voz: ventilador, teclado, ar-condicionado, rua. Roda na CPU, não precisa de placa de vídeo especial."));
     ns.onClick = [this] { refreshEnabled(); if (onChanged) onChanged(); };
     addAndMakeVisible (ns);
 
@@ -1111,19 +1111,31 @@ MicPanel::MicPanel()
         addAndMakeVisible (*l);
     }
     note.setFont (MadCatLookAndFeel::uiFont (11.5f));
-    note.setText (u8 ("Para valer no microfone, o Equalizer APO precisa estar instalado nele: no Device Selector, ")
-                  + u8 ("aba Capture, marque o microfone, clique em OK e reinicie o Windows. O microfone tem de estar em 48 kHz. ")
-                  + u8 ("Plugin: RNNoise suppression for voice, de werman (GPL v3), com o RNNoise da Xiph."),
+    note.setText (u8 ("Precisa de um cabo de áudio virtual (VB-Cable, grátis). Nas chamadas, escolha o \"CABLE Output\" como microfone. ")
+                  + u8 ("O MadCatOTR precisa ficar aberto (pode minimizar). Supressão: RNNoise, da Xiph."),
                   juce::dontSendNotification);
-    devSel.onClick = [this] { if (onDeviceSelector) onDeviceSelector(); };
-    devSel.setTooltip (u8 ("Abre o Device Selector do Equalizer APO (pede administrador). Na aba Capture, marque o microfone."));
-    winSound.onClick = [this] { if (onWindowsSound) onWindowsSound(); };
-    winSound.setTooltip (u8 ("Abre a aba Gravação do Som do Windows: Propriedades do microfone > Avançado > 48000 Hz."));
-    addAndMakeVisible (devSel);
-    addAndMakeVisible (winSound);
+    refreshBtn.onClick = [this] { if (onRefresh) onRefresh(); };
+    refreshBtn.setTooltip (u8 ("Procura de novo os microfones e saídas do Windows (por exemplo, depois de instalar o cabo virtual)."));
+    addAndMakeVisible (refreshBtn);
+    inBox.onChange = [this]
+    {
+        const int id = inBox.getSelectedId();
+        selIn = id == 1 ? juce::String() : (id >= 2 && id - 2 < ins.size() ? ins[id - 2] : selIn);
+        if (onChanged) onChanged();
+    };
+    outBox.onChange = [this]
+    {
+        const int id = outBox.getSelectedId();
+        selOut = id == 1 ? juce::String() : (id >= 2 && id - 2 < outs.size() ? outs[id - 2] : selOut);
+        if (onChanged) onChanged();
+    };
+    inBox.setTooltip (u8 ("O microfone que o MadCatOTR vai limpar."));
+    outBox.setTooltip (u8 ("Para onde vai o som limpo: o cabo de áudio virtual. Em Automático, o MadCatOTR acha o cabo sozinho."));
+    addAndMakeVisible (inBox);
+    addAndMakeVisible (outBox);
 
     for (auto t : { u8 ("Volume do microfone"), u8 ("Limiar de voz"), u8 ("Segurar depois da fala"), u8 ("Abrir antes da fala (atrasa a voz)"),
-                    u8 ("Mistura"), u8 ("Microfones") })
+                    u8 ("Mistura"), u8 ("Microfone"), u8 ("Saída do som limpo (cabo virtual)") })
         addAndMakeVisible (caps.add (new Caption (t)));
     refreshEnabled();
 }
@@ -1165,6 +1177,9 @@ void MicPanel::setSettings (const MicSettings& m)
 {
     master.setToggleState (m.on, juce::dontSendNotification);
     ns.setToggleState (m.nsOn, juce::dontSendNotification);
+    selIn = m.inName;
+    selOut = m.outName;
+    fillBoxes();
     const std::pair<Row*, double> rows[] = { { &gain, m.gainDb }, { &vad, m.vadPct }, { &grace, m.graceMs },
                                              { &retro, m.retroMs }, { &mix, m.mixPct } };
     for (auto& [r, v] : rows)
@@ -1185,7 +1200,38 @@ MicSettings MicPanel::settings() const
     m.graceMs = grace.s.getValue();
     m.retroMs = retro.s.getValue();
     m.mixPct = mix.s.getValue();
+    m.inName = selIn;
+    m.outName = selOut;
     return m;
+}
+
+static void fillBox (juce::ComboBox& b, const juce::StringArray& names, const juce::String& autoText, const juce::String& sel)
+{
+    b.clear (juce::dontSendNotification);
+    b.addItem (autoText, 1);
+    for (int i = 0; i < names.size(); ++i) b.addItem (names[i], i + 2);
+    int id = 1;
+    if (sel.isNotEmpty())
+    {
+        const int i = names.indexOf (sel);
+        if (i >= 0) id = i + 2;
+        else { b.addItem (sel + u8 (" (desconectado)"), 1000); id = 1000; }
+    }
+    b.setSelectedId (id, juce::dontSendNotification);
+}
+
+void MicPanel::fillBoxes()
+{
+    fillBox (inBox, ins, u8 ("Padrão do Windows"), selIn);
+    fillBox (outBox, outs, cableName.isNotEmpty() ? u8 ("Automático: ") + cableName : u8 ("Automático (cabo virtual)"), selOut);
+}
+
+void MicPanel::setDevices (const juce::StringArray& inputs, const juce::StringArray& outputs, const juce::String& cable)
+{
+    ins = inputs;
+    outs = outputs;
+    cableName = cable;
+    fillBoxes();
 }
 
 void MicPanel::setStatus (const juce::String& text, bool warn)
@@ -1207,7 +1253,7 @@ void MicPanel::paint (juce::Graphics& g)
     g.setColour (palOf (*this).mut);
     g.setFont (MadCatLookAndFeel::uiFont (12.0f));
     const int tw = juce::GlyphArrangement::getStringWidthInt (MadCatLookAndFeel::uiFont (13.5f, true), title) + 14;
-    g.drawText (u8 ("Supressão de ruído e volume, aplicados pelo Equalizer APO na sua voz."), head.withTrimmedLeft (tw).withTrimmedRight (140),
+    g.drawText (u8 ("Volume e supressão de ruído na sua voz, enviados a um cabo de áudio virtual."), head.withTrimmedLeft (tw).withTrimmedRight (140),
                 juce::Justification::centredLeft, true);
 }
 
@@ -1245,13 +1291,14 @@ void MicPanel::resized()
     row (left, caps[4], mix);
 
     row (right, caps[0], gain);
-    right.removeFromTop (4);
     caps[5]->setBounds (right.removeFromTop (14));
-    status.setBounds (right.removeFromTop (64));
-    auto br = right.removeFromTop (28);
-    devSel.setBounds (br.removeFromLeft (br.getWidth() / 2 - 3));
-    br.removeFromLeft (6);
-    winSound.setBounds (br);
-    right.removeFromTop (8);
+    inBox.setBounds (right.removeFromTop (24));
+    right.removeFromTop (6);
+    caps[6]->setBounds (right.removeFromTop (14));
+    outBox.setBounds (right.removeFromTop (24));
+    right.removeFromTop (6);
+    status.setBounds (right.removeFromTop (46));
+    refreshBtn.setBounds (right.removeFromTop (26).removeFromLeft (150));
+    right.removeFromTop (4);
     note.setBounds (right);
 }
