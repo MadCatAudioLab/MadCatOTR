@@ -115,10 +115,11 @@ public:
     ~EasyCalculator() override;
 
     static juce::String makeSignature (const FrData& fr);
-    void start (const FrData& fr, bool rig5128First);
+    void start (const FrData& fr, bool rig5128);   // só os estilos deste equipamento que ainda faltam
+    bool has (bool rig5128) const;                 // todos os estilos do equipamento prontos
     void stop();
     bool running() const { return busy.load(); }
-    int done() const { return (int) results.size(); }
+    int done() const { return doneCount.load(); }
     int total() const { return totalCount; }
 
     std::map<juce::String, std::vector<eq::Band>> results;   // easyeq::key -> bandas. Só na thread da interface.

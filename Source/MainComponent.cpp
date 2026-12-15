@@ -90,6 +90,7 @@ void PresetList::setEntries (std::vector<Entry> e)
     counts.clear();
     ren.reset();
     del.reset();
+    plus.reset();
     content.removeAllChildren();
 
     for (auto& en : entries)
@@ -132,6 +133,22 @@ void PresetList::setEntries (std::vector<Entry> e)
             content.addAndMakeVisible (*del);
             ren->getProperties().set ("row", buttons.size() - 1);
         }
+        if (inPage && en.header && en.id == "grp:cus")
+        {
+            plus = std::make_unique<juce::TextButton>();
+            roundIcon (*plus, "plus", u8 ("Salva como um preset novo, com nome."));
+            plus->getProperties().set ("solid", true);
+            plus->onClick = [this] { if (onAddCustom) onAddCustom(); };
+            plus->getProperties().set ("row", buttons.size() - 1);
+            content.addAndMakeVisible (*plus);
+        }
+    }
+    const bool noCustom = inPage && ! entries.empty() && entries.back().id == "grp:cus" && entries.back().open;
+    if (noCustom)
+    {
+        emptyNote.setText (u8 ("Nenhum Custom ainda: use o + ou o Salvar."), juce::dontSendNotification);
+        emptyNote.setFont (MadCatLookAndFeel::uiFont (12.5f));
+        content.addAndMakeVisible (emptyNote);
     }
     layout();
     view.setViewPosition (0, scroll);
@@ -139,7 +156,7 @@ void PresetList::setEntries (std::vector<Entry> e)
 
 void PresetList::layout()
 {
-    const int w = view.getWidth() - 8;
+    const int w = view.getWidth() - (inPage ? 0 : 8);
     int y = 0;
     const auto& pal = static_cast<MadCatLookAndFeel&> (getLookAndFeel()).palette();
     for (int i = 0; i < (int) entries.size(); ++i)
@@ -156,7 +173,18 @@ void PresetList::layout()
             del->setBounds (r.getRight() - 27, y + 5, 22, 22);
             ren->setBounds (r.getRight() - 53, y + 5, 22, 22);
         }
+        if (plus != nullptr && (int) plus->getProperties()["row"] == i)
+        {
+            plus->setBounds (r.getRight() - 34, y + 4, 30, 30);
+            counts[i]->setBounds (r.withTrimmedRight (42).removeFromRight (40));
+        }
         y += h + 4;
+    }
+    if (emptyNote.getParentComponent() != nullptr)
+    {
+        emptyNote.setColour (juce::Label::textColourId, pal.mut);
+        emptyNote.setBounds (10, y, w - 10, 22);
+        y += 26;
     }
     content.setSize (juce::jmax (0, w), y);
 }
@@ -255,7 +283,13 @@ MainComponent::MainComponent()
     addAndMakeVisible (imgSlot);
     refreshPhoneImage();
 
-    presets.onPick = [this] (const juce::String& id) { selectPreset (id); };
+    presets.onPick = [this] (const juce::String& id)
+    {
+        // celular: tocar no preset ligado desliga (não há o item Flat na lista)
+        selectPreset (kMobile && id == state.selectedId ? store::builtIns().front().id : id);
+    };
+    presets.onAddCustom = [this] { savePreset (true); };
+    presets.setInPage (kMobile);
     presets.onRename = [this] (const juce::String& id) { renamePreset (id); };
     presets.onDelete = [this] (const juce::String& id) { deletePreset (id); };
     presets.onToggleGroup = [this] (const juce::String& id)
@@ -301,7 +335,7 @@ MainComponent::MainComponent()
     addAndMakeVisible (resetBtn);
 
     // preamp
-    preSlider.setSliderStyle (juce::Slider::LinearVertical);
+    preSlider.setSliderStyle (kMobile ? juce::Slider::LinearHorizontal : juce::Slider::LinearVertical);
     preSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     preSlider.setRange (-30.0, 6.0, 0.1);
     preSlider.setDoubleClickReturnValue (true, 0.0);
@@ -336,9 +370,6 @@ MainComponent::MainComponent()
                             + u8 ("Também ajusta as restrições e a normalização dos presets dos targets."));
     tabEasy.setTooltip (u8 ("EasyEQ: escolha o estilo de cada região; o clique já aplica, e outro clique desliga."));
     tabIr.setTooltip (u8 ("Respostas ao impulso (.wav) aplicadas pelo Equalizer APO antes do EQ."));
-    tabPresets.getProperties().set ("bold", true);
-    tabPresets.onClick = [this] { setTab ("presets"); };
-    addChildComponent (tabPresets);
     if (kMobile)   // no Android não há IRs nem salas (só o EQ global)
     {
         tabIr.setVisible (false);
@@ -403,12 +434,10 @@ MainComponent::MainComponent()
     };
     autoPanel.setPresetsBlockVisible (! kMobile);
     addChildComponent (autoPanel);
-    tuneBtn.onClick = [this] { tunePresets(); };
-    addChildComponent (tuneBtn);
 
     // EasyEQ
     easyPanel.onPick = [this] (int area, int option) { easyPick (area, option); };
-    easyPanel.onRig = [this] (bool r5128) { state.ez5128 = r5128; savePending = true; easyReapply(); refreshEasy(); };
+    easyPanel.onRig = [this] (bool r5128) { state.ez5128 = r5128; savePending = true; easyReapply(); startEasyCalc(); refreshEasy(); };
     easyPanel.onAdd = [this] (bool on) { easySetAdd (on); };
     addChildComponent (easyPanel);
 
@@ -471,6 +500,8 @@ MainComponent::MainComponent()
     busyLbl.setColour (juce::Label::textColourId, juce::Colours::white);
     addChildComponent (busyLbl);
 
+    if (kMobile) setupPage();
+
     calc.onProgress = [this] { onCalcProgress(); };
     easyCalc.onProgress = [this] { onEasyProgress(); };
 
@@ -495,8 +526,7 @@ MainComponent::MainComponent()
             easyCalc.results = state.ezCache;
             easyCalc.signature = ezSig;
         }
-        else
-            startEasyCalc();
+        startEasyCalc();
     }
     refreshFrDisplay();
 
@@ -588,6 +618,7 @@ void MainComponent::workChanged (bool structural)
         graph.setSelected (juce::jlimit (0, juce::jmax (0, (int) state.work.bands.size() - 1), graph.getSelected()));
         bands.setSelected (graph.getSelected());
         refreshWaveletBar();
+        if (kMobile) layoutPage();   // a tabela cresce com as bandas
     }
     graph.repaint();
     refreshTitle();
@@ -683,7 +714,8 @@ void MainComponent::refreshPresetList()
         return x.open;
     };
 
-    for (auto& b : store::builtIns()) item (b.id, u8 (b.preset.name), 0, true, false, u8 ("Sem EQ."));
+    if (! kMobile)   // no celular, o reset do gráfico já zera o EQ
+        for (auto& b : store::builtIns()) item (b.id, u8 (b.preset.name), 0, true, false, u8 ("Sem EQ."));
 
     const juce::String lockTip = hasFr ? u8 ("Calculando o Auto EQ deste target…") : u8 ("Carregue a FR do seu fone para calcular este preset.");
     auto targetItems = [&] (const juce::String& g, int level)
@@ -709,7 +741,18 @@ void MainComponent::refreshPresetList()
         if (b.subs.empty()) total = countGroup (b.id);
         else for (auto& s : b.subs) total += countGroup (s.group);
         if (total == 0) continue;
-        if (! header (b.id, b.label, 0, total)) continue;
+        juce::String progress;   // celular, como no MadCatEQ: prontos/total enquanto calcula
+        if (kMobile && calc.running())
+        {
+            int ready = total, pend = 0;
+            for (auto& t : targets::all())
+            {
+                const bool in = t.group == b.id || std::any_of (b.subs.begin(), b.subs.end(), [&] (auto& x) { return x.group == t.group; });
+                if (in && calc.results.count (t.id()) == 0) ++pend;
+            }
+            if (pend > 0) progress = juce::String (ready - pend) + "/" + juce::String (total);
+        }
+        if (! header (b.id, b.label, 0, total, progress)) continue;
 
         if (b.subs.empty())
         {
@@ -727,6 +770,7 @@ void MainComponent::refreshPresetList()
             item (p.id, u8 (p.preset.name), 1, true, true, u8 ("Clique para carregar. Lápis = renomear, x = apagar."));
 
     presets.setEntries (std::move (e));
+    if (kMobile) layoutPage();   // a altura da lista muda a página
 }
 
 void MainComponent::refreshTitle()
@@ -736,6 +780,7 @@ void MainComponent::refreshTitle()
     if (p) t = p->builtIn && state.selectedId.startsWith ("tg:") ? targets::groupLabel (state.selectedId.fromFirstOccurrenceOf ("tg:", false, false).upToFirstOccurrenceOf (":", false, false)) + " / " + u8 (p->preset.name)
                                                                  : u8 (p->preset.name);
     else t = genName.isNotEmpty() ? genName : u8 (state.work.name);
+    if (kMobile && state.selectedId.startsWith ("builtin:") && ! isModified()) t = u8 ("Sem EQ");
     if (! p) t << u8 (" (não salvo)");
     else if (isModified()) t << u8 (" (alterado, não salvo)");
     if (! state.work.graphic.empty()) t << u8 ("  ·  Wavelet");
@@ -772,8 +817,8 @@ void MainComponent::refreshPreamp()
 
 void MainComponent::setTab (const juce::String& t)
 {
-    state.tab = (t == "auto" || t == "easy" || (! kMobile && t == "room") || (! kMobile && t == "ir") || (! kMobile && t == "mic") || (compact && t == "presets")) ? t : "bands";
-    tabPresets.setToggleState (state.tab == "presets", juce::dontSendNotification);
+    if (kMobile) { refreshPage(); return; }
+    state.tab = (t == "auto" || t == "easy" || (! kMobile && t == "room") || (! kMobile && t == "ir") || (! kMobile && t == "mic")) ? t : "bands";
     tabBands.setToggleState (state.tab == "bands", juce::dontSendNotification);
     tabAuto.setToggleState (state.tab == "auto", juce::dontSendNotification);
     tabEasy.setToggleState (state.tab == "easy", juce::dontSendNotification);
@@ -787,10 +832,7 @@ void MainComponent::setTab (const juce::String& t)
     roomPanel.setVisible (state.tab == "room");
     micPanel.setVisible (state.tab == "mic");
     if (state.tab == "mic") refreshMicStatus();
-    for (juce::Component* c : { (juce::Component*) &presets, (juce::Component*) &frBtn, (juce::Component*) &imgSlot })
-        c->setVisible (! compact || state.tab == "presets");
-    frClear.setVisible (! state.fr.empty() && (! compact || state.tab == "presets"));
-    tuneBtn.setVisible (kMobile && ! state.fr.empty() && state.tab == "presets");
+    frClear.setVisible (! state.fr.empty());
     refreshWaveletBar();
     refreshTargetOverlay();
     savePending = true;
@@ -799,7 +841,7 @@ void MainComponent::setTab (const juce::String& t)
 
 void MainComponent::refreshWaveletBar()
 {
-    const bool show = state.tab == "bands" && ! state.work.graphic.empty();
+    const bool show = (kMobile ? editing : state.tab == "bands") && ! state.work.graphic.empty();
     waveletLbl.setVisible (show);
     waveletDel.setVisible (show);
     if (show)
@@ -858,7 +900,7 @@ void MainComponent::refreshFrDisplay()
         graph.setFrRange (c - nv.y / 2, c + nv.y / 2);
         frBtn.setButtonText (state.fr.name);
         frBtn.setTooltip (u8 ("FR do fone carregada. Clique para trocar."));
-        frClear.setVisible (! compact || state.tab == "presets");
+        frClear.setVisible (true);
     }
     refreshTargetOverlay();
     resized();
@@ -882,7 +924,7 @@ void MainComponent::refreshTargetOverlay()
                     tgDisp = toFrCurve (t.name, t.v, offT - offFrT + offFrG);
                 }
         }
-        else if (state.tab == "auto" && state.tgGrid.size() == squig::fValues().size())
+        else if ((kMobile ? isOpen ("ui:auto") : state.tab == "auto") && state.tgGrid.size() == squig::fValues().size())
         {
             const auto n = squig::normalize (state.tgGrid, nvGraph().n);
             tgDisp = toFrCurve (state.tgName, state.tgGrid, n.offset);
@@ -907,6 +949,7 @@ void MainComponent::onCalcProgress()
         state.tgCache = calc.results;
         state.tgCacheSig = calc.signature;
         savePending = true;
+        startEasyCalc();   // só agora, para não disputar o processador com os presets
         // o preset selecionado foi recalculado (restrições novas): mostra a versão nova
         if (state.selectedId.startsWith ("tg:"))
             if (auto p = findPreset (state.selectedId)) { state.work = p->preset; workChanged (true); }
@@ -927,7 +970,13 @@ void MainComponent::refreshAutoEqStatus()
             s << u8 (" (restrições mudaram: recalcule)");
     }
     autoPanel.setStatus (s);
-    tuneBtn.setButtonText (calc.running() ? s : u8 ("Ajustar predefinições dos targets"));
+    if (kMobile)
+    {
+        const bool was = calcLbl.isVisible();
+        calcLbl.setText (u8 ("Calculando os presets: ") + juce::String (calc.done()) + "/" + juce::String (calc.total()), juce::dontSendNotification);
+        calcLbl.setVisible (calc.running());
+        if (was != calcLbl.isVisible()) layoutPage();
+    }
 }
 
 // Celular: a mesma janela que abre ao carregar a FR, para mudar os ajustes depois.
@@ -1016,7 +1065,7 @@ void MainComponent::easyPick (int area, int option)
     refreshEasy();
 }
 
-// Sem nada por baixo, usa o estilo já calculado. Com Somar sobre um EQ, calcula a partir da FR já equalizada por ele.
+// Sem nada por baixo, usa o estilo já calculado (ou o calcula na hora, se ainda não ficou pronto). Com Somar sobre um EQ, calcula a partir da FR já equalizada por ele.
 void MainComponent::easyRequest (int area, int option)
 {
     const auto a = (size_t) area;
@@ -1026,25 +1075,26 @@ void MainComponent::easyRequest (int area, int option)
     eq::Preset under;
     under.bands = plainBands (state.work.bands);
     under.graphic = state.work.graphic;
-    if (! state.ezAdd || (isFlat (under.bands) && under.graphic.empty()))
+    const bool direct = ! state.ezAdd || (isFlat (under.bands) && under.graphic.empty());
+    if (direct)
     {
         const auto it = easyCalc.results.find (easyeq::key (state.ez5128, area, option));
-        if (it != easyCalc.results.end()) { const auto b = it->second; easyCommit (area, option, b); }
-        else if (! easyCalc.running()) startEasyCalc();   // o resultado chega por onEasyProgress
-        return;
+        if (it != easyCalc.results.end()) { const auto b = it->second; easyCommit (area, option, b); return; }
+        under = {};   // ainda não está pronto: calcula só este estilo agora, na frente dos outros
     }
 
     auto grid = state.fr.grid;
     const auto& fv = squig::fValues();
     for (size_t i = 0; i < grid.size(); ++i) grid[i] += eq::presetResponseDb (under, fv[i], 48000.0);
-    juce::Thread::launch ([safe = juce::Component::SafePointer<MainComponent> (this), grid, r5 = state.ez5128, area, option, token]
+    juce::Thread::launch ([safe = juce::Component::SafePointer<MainComponent> (this), grid, r5 = state.ez5128, area, option, token, direct, sig = EasyCalculator::makeSignature (state.fr)]
     {
         juce::String err;
         auto b = easyeq::compute (grid, r5, area, option, err);
-        juce::MessageManager::callAsync ([safe, b, err, area, option, token]
+        juce::MessageManager::callAsync ([safe, b, err, r5, area, option, token, direct, sig]
         {
             if (safe == nullptr || safe->ezToken[(size_t) area] != token) return;
             if (err.isNotEmpty()) { safe->ezWant[(size_t) area] = -1; safe->toast (err, true); safe->refreshEasy(); return; }
+            if (direct && safe->easyCalc.signature == sig) safe->easyCalc.results[easyeq::key (r5, area, option)] = b;
             safe->easyCommit (area, option, b);
         });
     });
@@ -1053,6 +1103,7 @@ void MainComponent::easyRequest (int area, int option)
 void MainComponent::easyCommit (int area, int option, const std::vector<eq::Band>& add)
 {
     ezWant[(size_t) area] = -1;
+    ++ezToken[(size_t) area];   // um segundo resultado do mesmo toque não entra de novo
     auto& w = state.work;
     if (add.empty())
     {
@@ -1186,16 +1237,23 @@ void MainComponent::easySetAdd (bool on)
     refreshEasy();
 }
 
+// Deixa prontos os estilos do equipamento em uso. Espera os presets dos targets terminarem (onCalcProgress chama de novo).
 void MainComponent::startEasyCalc()
 {
-    state.ezCache.clear();
-    state.ezCacheSig.clear();
+    if (state.fr.empty()) return;
+    if (easyCalc.signature != EasyCalculator::makeSignature (state.fr))
+    {
+        easyCalc.stop();
+        easyCalc.results.clear();
+        easyCalc.signature = EasyCalculator::makeSignature (state.fr);
+    }
+    if (calc.running() || easyCalc.has (state.ez5128)) return;
     easyCalc.start (state.fr, state.ez5128);
 }
 
 void MainComponent::onEasyProgress()
 {
-    if (! easyCalc.running() && easyCalc.done() >= easyCalc.total())
+    if (! easyCalc.running())
     {
         state.ezCache = easyCalc.results;
         state.ezCacheSig = easyCalc.signature;
@@ -1309,7 +1367,6 @@ void MainComponent::finishFr (const std::vector<squig::Curve>& curves, const juc
     startEasyCalc();
     easyReapply();
     refreshEasy();
-    tuneBtn.setVisible (kMobile && state.tab == "presets");
     resized();
     savePending = true;
 
@@ -1331,7 +1388,6 @@ void MainComponent::clearFr()
     easyCalc.signature.clear();
     state.ezCache.clear();
     state.ezCacheSig.clear();
-    tuneBtn.setVisible (false);
     state.fr = {};
     state.tgCache.clear();
     state.tgCacheSig.clear();
@@ -1998,6 +2054,7 @@ void MainComponent::showGearMenu()
         if (onLanguageChanged) onLanguageChanged();
     });
     m.addSeparator();
+    if (kMobile) m.addItem (u8 ("Ajustar predefinições dos targets"), ! state.fr.empty(), false, [this] { tunePresets(); });
     m.addItem (u8 ("Baixar a FR do fone (.csv)"), ! state.fr.empty(), false, [this] { exportFrCsv(); });
     m.addItem (u8 ("Exportar o fone completo (.madcatotr)"), ! state.fr.empty() || ! state.presets.empty(), false, [this] { exportPhone(); });
     m.addItem (u8 ("Importar um fone (.madcatotr)"), [this] { importPhone(); });
@@ -2291,6 +2348,12 @@ void MainComponent::paint (juce::Graphics& g)
         g.drawImage (catCache, getLocalBounds().toFloat());
     }
 
+    if (! kMobile) paintHeader (g);   // no celular, rola com a página
+}
+
+void MainComponent::paintHeader (juce::Graphics& g)
+{
+    const auto& p = lnf.palette();
     g.setColour (p.fg);
     g.setFont (MadCatLookAndFeel::uiFont (20.0f, true));
     g.drawText ("MadCatOTR", headerArea, juce::Justification::centredLeft);
@@ -2298,15 +2361,13 @@ void MainComponent::paint (juce::Graphics& g)
     g.setColour (p.mut);
     g.setFont (MadCatLookAndFeel::uiFont (13.0f));
     g.drawText (kMobile ? u8 ("EQ para Android") : u8 ("EQ para Equalizer APO"), headerArea.withTrimmedLeft ((int) tw + 10), juce::Justification::centredLeft);
-    g.drawFittedText ("Preamp\ndB", preLblArea, juce::Justification::centredTop, 2);
+    if (kMobile) g.drawText ("Preamp", preLblArea, juce::Justification::centredLeft);
+    else g.drawFittedText ("Preamp\ndB", preLblArea, juce::Justification::centredTop, 2);
 }
 
 void MainComponent::resized()
 {
-    const bool wasCompact = compact;
-    compact = getWidth() > 0 && getWidth() < 760;
-    if (compact != wasCompact) { tabPresets.setVisible (compact); setTab (state.tab); return; }   // setTab chama resized de novo
-    if (compact) { layoutCompact(); return; }
+    if (kMobile) { layoutPage(); return; }
 
     auto all = getLocalBounds().reduced (16);
     if (all.getWidth() > 1040) all = all.withSizeKeepingCentre (1040, all.getHeight());
@@ -2409,125 +2470,157 @@ void MainComponent::resized()
     }
 }
 
-// Celular (tela estreita): cabeçalho, estado, gráfico, abas (Presets vira uma aba) e a barra de baixo.
-void MainComponent::layoutCompact()
+// ---------------------------------------------------------------------------------------------
+// Celular: a página
+
+void MainComponent::setupPage()
 {
-    auto all = getLocalBounds().reduced (10);
+    pill (openAuto, "autoeq");
+    pill (openEasy, "wand");
+    openAuto.onClick = [this] { toggleOpen ("ui:auto"); };
+    openEasy.onClick = [this] { toggleOpen ("ui:easy"); };
+    roundIcon (lockBtn, "lock", u8 ("Liberar edição"));
+    lockBtn.onClick = [this] { editing = ! editing; refreshPage(); };
+    calcLbl.setFont (MadCatLookAndFeel::uiFont (12.5f));
+    calcLbl.setJustificationType (juce::Justification::centred);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &lockBtn, &openAuto, &openEasy }) addAndMakeVisible (*c);
+    addChildComponent (calcLbl);
+
+    // tudo o que está na tela passa para dentro da página; aviso e "calculando" ficam por cima
+    const auto children = getChildren();
+    for (auto* c : children)
+        if (c != &toastLbl && c != &busyLbl && c != &tooltips) page.addChildComponent (c);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tabBands, &tabAuto, &tabEasy, &tabIr, &tabRoom, &tabMic, &saveAsBtn, &rateBox,
+                                                                        &othersBtn, &irPanel, &roomPanel, &micPanel })
+        c->setVisible (false);
+
+    preSlider.setViewportIgnoreDragFlag (true);   // arrastar o preamp não rola a página
+    graph.setViewportIgnoreDragFlag (true);
+    page.onPaint = [this] (juce::Graphics& g) { paintHeader (g); };
+    pageView.setViewedComponent (&page, false);
+    pageView.setScrollBarsShown (false, false, true, false);
+   #if MADCAT_PREVIEW_MOBILE
+    pageView.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
+   #endif
+    addAndMakeVisible (pageView, 0);
+}
+
+void MainComponent::toggleOpen (const char* id)
+{
+    if (isOpen (id)) state.openGroups.removeString (id); else state.openGroups.add (id);
+    savePending = true;
+    refreshPage();
+    refreshTargetOverlay();
+}
+
+void MainComponent::refreshPage()
+{
+    openAuto.setToggleState (isOpen ("ui:auto"), juce::dontSendNotification);
+    openEasy.setToggleState (isOpen ("ui:easy"), juce::dontSendNotification);
+    autoPanel.setVisible (isOpen ("ui:auto"));
+    easyPanel.setVisible (isOpen ("ui:easy"));
+    bands.setVisible (editing);
+    lockBtn.getProperties().set ("icon", editing ? "unlock" : "lock");
+    lockBtn.setToggleState (editing, juce::dontSendNotification);
+    // travado, o dedo no gráfico rola a página em vez de arrastar uma banda
+    graph.setInterceptsMouseClicks (editing, editing);
+    frClear.setVisible (! state.fr.empty());
+    refreshWaveletBar();
+    layoutPage();
+}
+
+void MainComponent::layoutPage()
+{
+    if (getWidth() <= 0 || pageView.getViewedComponent() == nullptr) return;
+    auto screen = getLocalBounds();
     if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds()))
     {
         // não desenha embaixo da barra de status e da barra de navegação do Android
         const auto safe = d->safeAreaInsets;
-        all = getLocalBounds().withTrimmedTop ((int) safe.getTop()).withTrimmedBottom ((int) safe.getBottom())
-                  .withTrimmedLeft ((int) safe.getLeft()).withTrimmedRight ((int) safe.getRight()).reduced (10);
+        screen = screen.withTrimmedTop ((int) safe.getTop()).withTrimmedBottom ((int) safe.getBottom())
+                       .withTrimmedLeft ((int) safe.getLeft()).withTrimmedRight ((int) safe.getRight());
     }
+    pageView.setBounds (screen);
 
-    auto head = all.removeFromTop (32);
+    const int w = juce::jmin (screen.getWidth() - 24, 600), x = (screen.getWidth() - w) / 2;
+    int y = 10;
+    auto take = [&] (int h, int gap) { const juce::Rectangle<int> b (x, y, w, h); y += h + gap; return b; };
+
+    auto head = take (32, 10);
     headerArea = head;
-    gear.setBounds (head.removeFromRight (32).withSizeKeepingCentre (32, 32));
+    gear.setBounds (head.removeFromRight (32));
     head.removeFromRight (6);
-    themeDark.setBounds (head.removeFromRight (32).withSizeKeepingCentre (32, 32));
-    head.removeFromRight (4);
-    themeLight.setBounds (head.removeFromRight (32).withSizeKeepingCentre (32, 32));
-    all.removeFromTop (8);
+    themeDark.setBounds (head.removeFromRight (32));
+    head.removeFromRight (6);
+    themeLight.setBounds (head.removeFromRight (32));
 
-    auto row = all.removeFromTop (38);
+    auto row = take (38, 8);
     eqOnBtn.setBounds (row.removeFromRight (juce::jmin (130, row.getWidth() / 3)));
     row.removeFromRight (6);
     apoBtn.setBounds (row);
-    othersBtn.setBounds ({});
-    rateBox.setBounds ({});
-    all.removeFromTop (8);
 
-    auto bar = all.removeFromBottom (40);
-    all.removeFromBottom (8);
-
-    const int graphH = state.tab == "auto" || state.tab == "easy" ? juce::jlimit (170, 260, (int) (all.getHeight() * 0.28))
-                                                                  : juce::jlimit (190, 330, (int) (all.getHeight() * 0.36));
-    auto top = all.removeFromTop (graphH);
-    auto pre = top.removeFromRight (52);
-    top.removeFromRight (6);
-    graph.setBounds (top);
-    csvBtn.setBounds (top.getRight() - 36, top.getY() + 6, 30, 30);
-    resetBtn.setBounds (csvBtn.getBounds().translated (-34, 0));
-    anchorBtn.setBounds (resetBtn.getBounds().translated (-34, 0));
-    preAuto.setBounds (pre.removeFromBottom (28));
-    pre.removeFromBottom (4);
-    preNum.setBounds (pre.removeFromBottom (28));
-    pre.removeFromBottom (2);
-    preLblArea = pre.removeFromTop (32);
-    preSlider.setBounds (pre);
-
-    all.removeFromTop (8);
-    auto tabs = all.removeFromTop (34);
+    row = take (38, calcLbl.isVisible() ? 4 : 10);
+    imgSlot.setBounds (row.removeFromLeft (38));
+    row.removeFromLeft (6);
+    if (! state.fr.empty())
     {
-        juce::Array<juce::TextButton*> shown { &tabPresets, &tabBands, &tabAuto, &tabEasy };
-        if (! kMobile) shown.add (&tabRoom);
-        const int gap = 4, tw = (tabs.getWidth() - gap * (shown.size() - 1)) / shown.size();
-        for (auto* t : shown) { t->getProperties().set ("fontSize", 12.5f); t->setBounds (tabs.removeFromLeft (tw)); tabs.removeFromLeft (gap); }
-        tabIr.setBounds ({});
-        if (kMobile) tabRoom.setBounds ({});
-        tabMic.setBounds ({});
+        frClear.setBounds (row.removeFromRight (28).withSizeKeepingCentre (28, 28));
+        row.removeFromRight (6);
     }
-    all.removeFromTop (8);
+    frBtn.setBounds (row);
+    if (calcLbl.isVisible()) calcLbl.setBounds (take (20, 6));
 
-    // aba Presets: FR do fone e a lista
+    const auto g = take (juce::jlimit (230, 340, w * 80 / 100), 6);
+    graph.setBounds (g);
+    auto corner = juce::Rectangle<int> (g.getRight() - 36, g.getY() + 6, 30, 30);
+    for (auto* b : { &lockBtn, &csvBtn, &resetBtn, &anchorBtn }) { b->setBounds (corner); corner.translate (-34, 0); }
+    clipLbl.setBounds (g.getX() + 8, g.getBottom() - 48, g.getWidth() - 16, 20);
+
+    row = take (30, 12);
+    preLblArea = row.removeFromLeft (56);
+    preAuto.setBounds (row.removeFromRight (58));
+    row.removeFromRight (6);
+    preNum.setBounds (row.removeFromRight (58));
+    row.removeFromRight (8);
+    preSlider.setBounds (row);
+
+    if (editing)
     {
-        auto side = all;
-        auto frRow = side.removeFromTop (40);
-        imgSlot.setBounds (frRow.removeFromLeft (frRow.getHeight()));
-        frRow.removeFromLeft (6);
-        if (! state.fr.empty())
+        if (waveletLbl.isVisible())
         {
-            frClear.setBounds (frRow.removeFromRight (28).withSizeKeepingCentre (28, 28));
-            frRow.removeFromRight (6);
+            row = take (44, 4);
+            waveletDel.setBounds (row.removeFromRight (120));
+            waveletLbl.setBounds (row);
         }
-        frBtn.setBounds (frRow);
-        if (tuneBtn.isVisible())
-        {
-            side.removeFromTop (6);
-            tuneBtn.setBounds (side.removeFromTop (32));
-        }
-        side.removeFromTop (8);
-        presets.setBounds (side);
+        bands.setBounds (take (BandList::headH + BandList::rowH * (int) state.work.bands.size() + 38, 12));
     }
 
-    auto content = all;
-    if (waveletLbl.isVisible())
+    row = take (38, 14);
     {
-        auto wr = content.removeFromTop (44);
-        waveletDel.setBounds (wr.removeFromRight (120));
-        waveletLbl.setBounds (wr);
-        content.removeFromTop (4);
+        const int gap = 6, bw = (w - gap * 2) / 3;
+        for (auto* b : { &saveBtn, &importBtn, &exportBtn }) { b->setBounds (row.removeFromLeft (bw)); row.removeFromLeft (gap); }
     }
-    bands.setBounds (content);
-    autoPanel.setBounds (all);
-    easyPanel.setBounds (all.withHeight (juce::jmin (all.getHeight(), 246)));
-    irPanel.setBounds ({});
-    roomPanel.setBounds (kMobile ? juce::Rectangle<int>() : all.withHeight (juce::jmin (all.getHeight(), 400)));
-    micPanel.setBounds ({});
 
-    // barra de baixo: os 4 botões dividem a largura; o aviso de clipping fica acima do gráfico
-    {
-        const int gap = 6, bw = (bar.getWidth() - gap * 3) / 4;
-        for (auto* b : { &saveBtn, &saveAsBtn, &importBtn, &exportBtn })
-        {
-            b->getProperties().set ("fontSize", 12.5f);   // "Salvar como…" inteiro
-            b->getProperties().set ("tight", true);
-            b->setBounds (bar.removeFromLeft (bw));
-            bar.removeFromLeft (gap);
-        }
-        clipLbl.setBounds (graph.getX() + 8, graph.getBottom() - 48, graph.getWidth() - 16, 20);
-    }
+    presets.setBounds (x, y, w, juce::jmax (1, presets.getHeight()));   // a largura define a altura do conteúdo
+    presets.setBounds (take (presets.contentHeight(), 12));
+
+    openAuto.setBounds (take (38, 10));
+    if (autoPanel.isVisible()) autoPanel.setBounds (take (228, 12));
+    openEasy.setBounds (take (38, 10));
+    if (easyPanel.isVisible()) easyPanel.setBounds (take (246, 12));
+
+    page.setSize (screen.getWidth(), y + 10);
+    page.repaint();
 
     busyLbl.setBounds (getLocalBounds());
     if (toastLbl.isVisible())
     {
         const auto f = MadCatLookAndFeel::uiFont (14.0f);
         const int textW = (int) juce::GlyphArrangement::getStringWidth (f, toastLbl.getText());
-        const int w = juce::jmin (getWidth() - 24, textW + 36);
-        const int lines = juce::jmin (6, textW / juce::jmax (1, w - 36) + 1);
+        const int tw = juce::jmin (getWidth() - 24, textW + 36);
+        const int lines = juce::jmin (6, textW / juce::jmax (1, tw - 36) + 1);
         const int h = 18 * lines + 18;
-        toastLbl.setBounds ((getWidth() - w) / 2, bar.getY() - h - 60, w, h);
+        toastLbl.setBounds ((getWidth() - tw) / 2, screen.getBottom() - h - 24, tw, h);
     }
 }
 

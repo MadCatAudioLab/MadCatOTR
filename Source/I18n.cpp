@@ -455,6 +455,10 @@ namespace
         { "Calcular", "Calculate" },
         { "Pico ", "Peak " },
         { " dB: clipa", " dB: clips" },
+        { "Liberar edição", "Unlock editing" },
+        { "Nenhum Custom ainda: use o + ou o Salvar.", "No Custom yet: use + or Save." },
+        { "Sem EQ", "No EQ" },
+        { "Calculando os presets: ", "Calculating presets: " },
         { "Idioma: English", "Language: Português" }
         };
         return d;

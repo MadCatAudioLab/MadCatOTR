@@ -330,6 +330,25 @@ void MadCatLookAndFeel::drawIcon (juce::Graphics& g, const juce::String& name, j
         line (12, 7.5f, 12, 21); line (8, 11, 16, 11);
         p.addCentredArc (P (12, 13).x, P (12, 13).y, 8 * k, 8 * k, 0, juce::MathConstants<float>::halfPi, juce::MathConstants<float>::pi * 1.5f, true);
     }
+    else if (name == "lock" || name == "unlock")
+    {
+        p.addRoundedRectangle (P (4, 11).x, P (4, 11).y, 16 * k, 10 * k, 2 * k);
+        const auto c0 = P (12, 8);
+        p.addCentredArc (c0.x, c0.y, 4.5f * k, 4.5f * k, 0, -juce::MathConstants<float>::halfPi,
+                         juce::MathConstants<float>::halfPi * (name == "lock" ? 1.0f : 0.5f), true);
+        line (7.5f, 8, 7.5f, 11);
+        if (name == "lock") line (16.5f, 8, 16.5f, 11);
+    }
+    else if (name == "autoeq")
+    {
+        p.startNewSubPath (P (2, 18)); p.cubicTo (P (6, 6), P (9, 8), P (12, 14)); p.quadraticTo (P (15, 19), P (18, 12));
+        line (19, 2, 19, 8); line (16, 5, 22, 5);
+    }
+    else if (name == "wand")
+    {
+        line (3, 21, 12, 12); line (15, 4, 15, 2); line (15, 16, 15, 14); line (8, 9, 10, 9); line (20, 9, 22, 9);
+        line (17.8f, 11.8f, 19, 13); line (17.8f, 6.2f, 19, 5); line (12.2f, 6.2f, 11, 5);
+    }
     else if (name == "undo")
     {
         p.addCentredArc (P (13, 13).x, P (13, 13).y, 7 * k, 7 * k, 0, -2.2f, 2.4f, true);

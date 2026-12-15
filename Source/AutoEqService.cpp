@@ -280,7 +280,8 @@ std::vector<eq::Band> compute (const std::vector<double>& fr, bool rig5128, int 
 
 EasyCalculator::EasyCalculator()
     : pool (juce::ThreadPoolOptions{}.withThreadName ("EasyEQ")
-                .withNumberOfThreads (juce::jlimit (1, 4, juce::SystemStats::getNumCpus() / 2)))
+                .withNumberOfThreads (juce::jlimit (1, 4, juce::SystemStats::getNumCpus() / 2))
+                .withDesiredThreadPriority (juce::Thread::Priority::low))
 {
 }
 
@@ -302,36 +303,50 @@ void EasyCalculator::stop()
     busy = false;
 }
 
-void EasyCalculator::start (const FrData& fr, bool rig5128First)
+bool EasyCalculator::has (bool rig) const
+{
+    const auto& areas = targets::easyEq();
+    for (int a = 0; a < (int) areas.size(); ++a)
+        for (int o = 0; o < (int) areas[(size_t) a].options.size(); ++o)
+            if (results.count (easyeq::key (rig, a, o)) == 0) return false;
+    return true;
+}
+
+void EasyCalculator::start (const FrData& fr, bool rig)
 {
     stop();
-    results.clear();
-    signature = makeSignature (fr);
+    const auto sig = makeSignature (fr);
+    if (sig != signature) results.clear();
+    signature = sig;
     doneCount = 0;
     totalCount = 0;
     if (fr.empty()) return;
 
+    std::vector<std::pair<int, int>> todo;
     const auto& areas = targets::easyEq();
-    for (auto& a : areas) totalCount += 2 * (int) a.options.size();
+    for (int a = 0; a < (int) areas.size(); ++a)
+        for (int o = 0; o < (int) areas[(size_t) a].options.size(); ++o)
+            if (results.count (easyeq::key (rig, a, o)) == 0) todo.emplace_back (a, o);
+    if (todo.empty()) return;
+
+    totalCount = (int) todo.size();
     busy = true;
     const int gen = generation.load(), n = totalCount;
-    for (bool rig : { rig5128First, ! rig5128First })
-        for (int a = 0; a < (int) areas.size(); ++a)
-            for (int o = 0; o < (int) areas[(size_t) a].options.size(); ++o)
-                pool.addJob ([this, gen, n, rig, a, o, grid = fr.grid]
-                {
-                    auto old = [this, gen] { return generation.load() != gen; };
-                    if (old()) return;
-                    juce::String err;
-                    auto b = easyeq::compute (grid, rig, a, o, err, old);
-                    {
-                        const juce::ScopedLock sl (lock);
-                        if (old()) return;
-                        pending.emplace_back (easyeq::key (rig, a, o), std::move (b));
-                        if (++doneCount >= n) busy = false;
-                    }
-                    triggerAsyncUpdate();
-                });
+    for (auto [a, o] : todo)
+        pool.addJob ([this, gen, n, rig, a = a, o = o, grid = fr.grid]
+        {
+            auto old = [this, gen] { return generation.load() != gen; };
+            if (old()) return;
+            juce::String err;
+            auto b = easyeq::compute (grid, rig, a, o, err, old);
+            {
+                const juce::ScopedLock sl (lock);
+                if (old()) return;
+                pending.emplace_back (easyeq::key (rig, a, o), std::move (b));
+                if (++doneCount >= n) busy = false;
+            }
+            triggerAsyncUpdate();
+        });
 }
 
 void EasyCalculator::handleAsyncUpdate()

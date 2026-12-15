@@ -52,7 +52,15 @@ public:
 
     std::function<void (const juce::String&)> onPick, onRename, onDelete, onToggleGroup;
 
+    // Celular (como no MadCatEQ): a lista inteira na página, sem rolagem própria, e o + no grupo Custom.
+    std::function<void()> onAddCustom;
+    void setInPage (bool b) { inPage = b; view.setScrollBarsShown (! b, false); }
+    int contentHeight() const { return content.getHeight(); }
+
 private:
+    bool inPage = false;
+    std::unique_ptr<juce::TextButton> plus;
+    juce::Label emptyNote;
     void layout();
     juce::Viewport view;
     juce::Component content;
@@ -183,7 +191,23 @@ private:
     juce::TextButton frBtn, frClear;
     PhoneImageSlot imgSlot;
     PresetList presets;
-    juce::TextButton tuneBtn;   // celular: ajustes dos presets dos targets (no Windows, na aba Auto EQ)
+    // Celular: uma página só que rola, na ordem do MadCatEQ (FR, gráfico, preamp, salvar, presets, Auto EQ, EasyEQ).
+    struct Page : public juce::Component
+    {
+        std::function<void (juce::Graphics&)> onPaint;
+        void paint (juce::Graphics& g) override { if (onPaint) onPaint (g); }
+    };
+    Page page;
+    juce::Viewport pageView;
+    juce::TextButton lockBtn, openAuto { "Auto EQ" }, openEasy { "EasyEQ" };
+    juce::Label calcLbl;
+    bool editing = false;   // cadeado aberto: pontos do gráfico e tabela de bandas
+    void setupPage();
+    void refreshPage();
+    void layoutPage();
+    void paintHeader (juce::Graphics&);
+    bool isOpen (const char* id) const { return state.openGroups.contains (id); }
+    void toggleOpen (const char* id);
     void tunePresets();
     void followKeyboard();
     int keyboardShift = 0;
@@ -198,11 +222,8 @@ private:
     juce::Slider preSlider;
     NumberField preNum;
     juce::TextButton preAuto { "Auto" };
-    juce::TextButton tabPresets { u8 ("Presets") };   // só no layout de celular (lista lateral vira aba)
-    bool compact = false;   // tela estreita (celular): uma coluna
     androideq::Status droidStatus;
     void refreshAndroidUi();
-    void layoutCompact();
     juce::TextButton tabBands { u8 ("Bandas") }, tabAuto { "Auto EQ" }, tabEasy { "EasyEQ" }, tabIr { "IR" }, tabRoom { u8 ("Sala") }, tabMic { u8 ("Microfone") };
     BandList bands;
     juce::Label waveletLbl;
