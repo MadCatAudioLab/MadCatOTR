@@ -835,7 +835,7 @@ void MainComponent::setTab (const juce::String& t)
 {
     if (kMobile)
     {
-        state.tab = (t == "presets" || t == "auto" || t == "easy") ? t : "bands";
+        state.tab = (t == "presets" || t == "bands" || t == "auto" || t == "easy") ? t : "";
         savePending = true;
         refreshPage();
         refreshTargetOverlay();
@@ -2574,8 +2574,10 @@ void MainComponent::resized()
 void MainComponent::setupPage()
 {
     tabPresets.getProperties().set ("bold", true);
-    tabPresets.onClick = [this] { setTab ("presets"); };
     addAndMakeVisible (tabPresets);
+    for (auto [b, id] : { std::pair<juce::TextButton*, const char*> { &tabPresets, "presets" }, { &tabBands, "bands" }, { &tabAuto, "auto" }, { &tabEasy, "easy" } })
+        b->onClick = [this, id = juce::String (id)] { setTab (state.tab == id ? juce::String() : id); };
+    state.tab.clear();
     roundIcon (lockBtn, "lock", u8 ("Liberar edição"));
     lockBtn.onClick = [this] { editing = ! editing; refreshPage(); };
     calcLbl.setFont (MadCatLookAndFeel::uiFont (12.5f));
@@ -2612,7 +2614,7 @@ void MainComponent::toggleOpen (const char* id)
 
 void MainComponent::refreshPage()
 {
-    if (state.tab != "presets" && state.tab != "auto" && state.tab != "easy") state.tab = "bands";
+    if (state.tab != "presets" && state.tab != "bands" && state.tab != "auto" && state.tab != "easy") state.tab.clear();
     for (auto [b, id] : { std::pair<juce::TextButton*, const char*> { &tabPresets, "presets" }, { &tabBands, "bands" }, { &tabAuto, "auto" }, { &tabEasy, "easy" } })
     {
         b->setVisible (true);
