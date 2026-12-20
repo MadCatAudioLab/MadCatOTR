@@ -82,25 +82,80 @@ PresetList::PresetList()
     addAndMakeVisible (view);
 }
 
+SearchField::SearchField()
+{
+    setTextToShowWhenEmpty (u8 ("Buscar\xe2\x80\xa6"), juce::Colours::grey);
+    setIndents (12, 0);
+    setJustification (juce::Justification::centredLeft);
+    setFont (MadCatLookAndFeel::uiFont (14.0f));
+    setSelectAllWhenFocused (false);
+    setTitle (u8 ("Buscar\xe2\x80\xa6"));
+}
+
+void SearchField::lookAndFeelChanged()
+{
+    TextEditor::lookAndFeelChanged();
+    fieldux::recolour (*this);
+    if (auto* l = dynamic_cast<MadCatLookAndFeel*> (&getLookAndFeel()))
+        setTextToShowWhenEmpty (u8 ("Buscar\xe2\x80\xa6"), l->palette().mut);
+}
+
 void PresetList::setEntries (std::vector<Entry> e)
 {
     const int scroll = view.getViewPositionY();
     entries = std::move (e);
     buttons.clear();
     counts.clear();
+    notes.clear();
     ren.reset();
     del.reset();
     plus.reset();
-    content.removeAllChildren();
+    content.removeChildComponent (&emptyNote);
+    // os campos de busca que continuam na lista ficam onde estão (com o foco e o cursor); os outros saem
+    for (auto it = searches.begin(); it != searches.end();)
+    {
+        const bool keep = std::any_of (entries.begin(), entries.end(), [&] (const Entry& x) { return x.search && x.id == it->first; });
+        if (keep) ++it; else it = searches.erase (it);
+    }
 
     for (auto& en : entries)
     {
+        if (en.search)
+        {
+            auto& f = searches[en.id];
+            if (f == nullptr)
+            {
+                f = std::make_unique<SearchField>();
+                f->onTextChange = [this, id = en.id, ed = f.get()]
+                {
+                    if (onSearch) onSearch (id.fromFirstOccurrenceOf ("xq:", false, false), ed->getText());
+                };
+            }
+            if (f->getText() != en.label) f->setText (en.label, false);
+            if (f->getParentComponent() != &content) content.addAndMakeVisible (*f);
+            buttons.add (nullptr);
+            counts.add (nullptr);
+            continue;
+        }
+        if (en.note)
+        {
+            auto* l = notes.add (new juce::Label ({}, en.label));
+            l->setFont (MadCatLookAndFeel::uiFont (12.5f));
+            l->setInterceptsMouseClicks (false, false);
+            content.addAndMakeVisible (l);
+            buttons.add (nullptr);
+            counts.add (nullptr);
+            continue;
+        }
+
         auto* b = buttons.add (new juce::TextButton (en.label + (en.modified ? "  *" : "")));
         b->getProperties().set ("align", "left");
         if (en.header)
         {
             b->getProperties().set ("bold", true);
+            b->getProperties().set ("trimRight", 34);   // o nome não passa por cima da contagem
             b->setToggleState (en.open, juce::dontSendNotification);
+            b->setEnabled (en.enabled);
             b->onClick = [this, id = en.id] { if (onToggleGroup) onToggleGroup (id); };
         }
         else
@@ -113,11 +168,15 @@ void PresetList::setEntries (std::vector<Entry> e)
         if (en.tip.isNotEmpty()) b->setTooltip (en.tip);
         content.addAndMakeVisible (b);
 
-        auto* c = counts.add (new juce::Label ({}, en.count));
-        c->setFont (MadCatLookAndFeel::uiFont (12.0f));
-        c->setJustificationType (juce::Justification::centredRight);
-        c->setInterceptsMouseClicks (false, false);
-        content.addAndMakeVisible (c);
+        if (en.count.isNotEmpty() || en.header)
+        {
+            auto* c = counts.add (new juce::Label ({}, en.count));
+            c->setFont (MadCatLookAndFeel::uiFont (12.0f));
+            c->setJustificationType (juce::Justification::centredRight);
+            c->setInterceptsMouseClicks (false, false);
+            content.addAndMakeVisible (c);
+        }
+        else counts.add (nullptr);   // presets: sem contagem (listas grandes dos ocultos montam bem mais rápido)
 
         if (en.user && en.selected)
         {
@@ -158,17 +217,37 @@ void PresetList::setEntries (std::vector<Entry> e)
 void PresetList::layout()
 {
     const int w = view.getWidth() - (inPage ? 0 : 8);
-    int y = 0;
+    int y = 0, nt = 0;
     const auto& pal = static_cast<MadCatLookAndFeel&> (getLookAndFeel()).palette();
     for (int i = 0; i < (int) entries.size(); ++i)
     {
         const auto& en = entries[(size_t) i];
         const int indent = en.level * 10;
+        if (en.search)
+        {
+            if (auto it = searches.find (en.id); it != searches.end())
+                it->second->setBounds (indent, y, w - indent, 32);
+            y += 32 + 4;
+            continue;
+        }
+        if (en.note)
+        {
+            if (auto* l = notes[nt++])
+            {
+                l->setColour (juce::Label::textColourId, pal.mut);
+                l->setBounds (indent, y, w - indent, 22);
+            }
+            y += 22 + 4;
+            continue;
+        }
         const int h = en.header ? (en.level == 0 ? 38 : 32) : 32;
         auto r = juce::Rectangle<int> (indent, y, w - indent, h);
         buttons[i]->setBounds (r);
-        counts[i]->setBounds (r.withTrimmedRight (12).removeFromRight (40));
-        counts[i]->setColour (juce::Label::textColourId, (en.open ? pal.acf : pal.mut).withAlpha (0.8f));
+        if (auto* c = counts[i])
+        {
+            c->setBounds (r.withTrimmedRight (12).removeFromRight (40));
+            c->setColour (juce::Label::textColourId, (en.open ? pal.acf : pal.mut).withAlpha (0.8f));
+        }
         if (ren != nullptr && (int) ren->getProperties()["row"] == i)
         {
             del->setBounds (r.getRight() - 27, y + 5, 22, 22);
@@ -177,7 +256,7 @@ void PresetList::layout()
         if (plus != nullptr && (int) plus->getProperties()["row"] == i)
         {
             plus->setBounds (r.getRight() - 34, y + 4, 30, 30);
-            counts[i]->setBounds (r.withTrimmedRight (42).removeFromRight (40));
+            if (auto* c = counts[i]) c->setBounds (r.withTrimmedRight (42).removeFromRight (40));
         }
         y += h + 4;
     }
@@ -296,11 +375,33 @@ MainComponent::MainComponent()
     presets.onToggleGroup = [this] (const juce::String& id)
     {
         const auto g = id.fromFirstOccurrenceOf ("grp:", false, false);
+        if (g.startsWith ("xf:"))   // pasta de marca do HuiHiFi (ocultos): não fica gravada, como no MadCatEQ
+        {
+            if (xfOpen.count (g) > 0) xfOpen.erase (g); else xfOpen.insert (g);
+            refreshPresetList();
+            return;
+        }
         if (state.openGroups.contains (g)) state.openGroups.removeString (g); else state.openGroups.add (g);
         refreshPresetList();
         savePending = true;
     };
+    presets.onSearch = [this] (const juce::String& g, const juce::String& text)
+    {
+        xQuery[g] = text;
+        refreshPresetList();
+    };
     addAndMakeVisible (presets);
+
+    // pata do título (easter egg do MadCatEQ): libera os presets ocultos
+    egg.isMad = [this] { return state.mad; };
+    egg.onUnlock = [this]
+    {
+        state.mad = true;
+        savePending = true;
+        targets::hidden();
+        refreshMad();
+    };
+    addAndMakeVisible (egg.button);
 
     // gráfico
     graph.setPreset (&state.work);
@@ -488,8 +589,10 @@ MainComponent::MainComponent()
     addChildComponent (busyLbl);
 
     if (kMobile) setupPage();
+    egg.attach (*this);   // tela escura e balão por cima de tudo (fora da página do celular)
 
     calc.onProgress = [this] { onCalcProgress(); };
+    calc.onOne = [this] (const juce::String& id, const eq::Preset& p, const juce::String& sig) { onOneDone (id, p, sig); };
     easyCalc.onProgress = [this] { onEasyProgress(); };
 
     juce::Desktop::getInstance().addDarkModeSettingListener (this);
@@ -499,7 +602,8 @@ MainComponent::MainComponent()
     if (! state.fr.empty())
     {
         const auto sig = PresetCalculator::makeSignature (state.fr, state.aqPresets, state.nvo);
-        if (sig == state.tgCacheSig && (int) state.tgCache.size() >= (int) targets::all().size())
+        const bool allThere = std::all_of (targets::all().begin(), targets::all().end(), [this] (const targets::Target& t) { return state.tgCache.count (t.id()) > 0; });
+        if (sig == state.tgCacheSig && allThere)
         {
             calc.results = state.tgCache;
             calc.signature = sig;
@@ -526,7 +630,7 @@ MainComponent::MainComponent()
         {
             if (safe != nullptr) safe->checkUpdate (false);
         });
-    refreshPresetList();
+    refreshMad();
     refreshTitle();
     refreshPreamp();
     refreshWaveletBar();
@@ -669,6 +773,19 @@ void MainComponent::selectPreset (const juce::String& id)
     wantPreset.clear();
     if (! p)
     {
+        // oculto (pata do título): o PEQ só é calculado no toque
+        if (id.startsWith ("tg:") && targets::find (id.fromFirstOccurrenceOf ("tg:", false, false).upToFirstOccurrenceOf (":", false, false),
+                                                    id.fromFirstOccurrenceOf ("tg:", false, false).fromFirstOccurrenceOf (":", false, false)) == nullptr)
+        {
+            if (state.fr.empty() || xJob == id) return;
+            if (auto* t = targets::findById (id))
+            {
+                xJob = wantPreset = id;
+                calc.computeOne (*t, state.fr, state.aqPresets, state.nvo);
+                refreshPresetList();
+            }
+            return;
+        }
         // target ainda não calculado: passa na frente e entra assim que ficar pronto
         if (id.startsWith ("tg:") && calc.running())
         {
@@ -702,11 +819,11 @@ void MainComponent::refreshPresetList()
         x.modified = x.selected && mod;
         e.push_back (x);
     };
-    auto header = [&] (const juce::String& g, const juce::String& label, int level, int count, const juce::String& extra = {})
+    auto header = [&] (const juce::String& g, const juce::String& label, int level, int count, const juce::String& extra = {}, bool enabled = true)
     {
         PresetList::Entry x;
-        x.id = "grp:" + g; x.label = label; x.level = level; x.header = true;
-        x.open = state.openGroups.contains (g);
+        x.id = "grp:" + g; x.label = label; x.level = level; x.header = true; x.enabled = enabled;
+        x.open = enabled && (g.startsWith ("xf:") ? xfOpen.count (g) > 0 : state.openGroups.contains (g));
         x.count = extra.isNotEmpty() ? extra : juce::String (count);
         e.push_back (x);
         return x.open;
@@ -730,11 +847,71 @@ void MainComponent::refreshPresetList()
         return n;
     };
 
+    // ocultos (pata do título): por grupo, na ordem do arquivo
+    static std::map<juce::String, std::vector<const targets::Target*>> byGroup;
+    if (state.mad && byGroup.empty())
+        for (auto& t : targets::hidden()) byGroup[t.group].push_back (&t);
+    auto hiddenCount = [&] (const juce::String& g) { auto it = byGroup.find (g); return it == byGroup.end() ? 0 : (int) it->second.size(); };
+    auto hiddenItem = [&] (const targets::Target* t, int level)
+    {
+        const bool busy = xJob == t->id();
+        item (t->id(), t->name + (busy ? u8 (" \xe2\x80\xa6") : juce::String()), level, hasFr, false,
+              (t->folder.isNotEmpty() ? t->folder + "\n" : juce::String()) + t->name + "\n" + u8 ("PEQ calculado da FR do seu fone ao tocar."));
+    };
+    auto hiddenSub = [&] (const targets::Sub& s, int level)
+    {
+        const auto& L = byGroup[s.group];
+        if (! header (s.group, s.label, level, (int) L.size(), hasFr ? juce::String() : juce::String (" "), hasFr)) return;
+        const auto q = xQuery[s.group];
+        if (L.size() > 40)
+        {
+            PresetList::Entry x;
+            x.id = "xq:" + s.group; x.label = q; x.level = level + 1; x.search = true;
+            e.push_back (x);
+        }
+        juce::StringArray words;
+        words.addTokens (q.toLowerCase(), " \t", "");
+        words.removeEmptyStrings();
+        if (! words.isEmpty())
+        {
+            int n = 0;
+            for (auto* t : L)
+            {
+                const auto txt = (t->folder + " " + t->name).toLowerCase();
+                bool all = true;
+                for (auto& w : words) if (! txt.contains (w)) { all = false; break; }
+                if (! all) continue;
+                hiddenItem (t, level + 1);
+                if (++n >= 300) break;
+            }
+            if (n == 0)
+            {
+                PresetList::Entry x;
+                x.id = "xn:" + s.group; x.label = u8 ("Nada encontrado."); x.level = level + 1; x.note = true;
+                e.push_back (x);
+            }
+            return;
+        }
+        if (s.group != "mdh") { for (auto* t : L) hiddenItem (t, level + 1); return; }
+        // HuiHiFi: por marca
+        std::vector<std::pair<juce::String, std::vector<const targets::Target*>>> F;
+        for (auto* t : L)
+        {
+            if (F.empty() || F.back().first != t->folder) F.push_back ({ t->folder, {} });
+            F.back().second.push_back (t);
+        }
+        for (auto& [f, l] : F)
+            if (header ("xf:" + f, f, level + 1, (int) l.size()))
+                for (auto* t : l) hiddenItem (t, level + 2);
+    };
+
     for (auto& b : targets::brands())
     {
+        const auto xs = state.mad ? b.hidden : std::vector<targets::Sub>();
         int total = 0;
         if (b.subs.empty()) total = countGroup (b.id);
         else for (auto& s : b.subs) total += countGroup (s.group);
+        for (auto& s : xs) total += hiddenCount (s.group);
         if (total == 0) continue;
         juce::String progress;   // celular, como no MadCatEQ: prontos/total enquanto calcula
         if (kMobile && calc.running())
@@ -752,12 +929,16 @@ void MainComponent::refreshPresetList()
         if (b.subs.empty())
         {
             for (auto& r : targets::raws()) if (r.group == b.id) item (r.id(), r.name, 1, true, false);
-            targetItems (b.id, 1);
+            const int own = countGroup (b.id);
+            if (xs.empty() || own == 0) targetItems (b.id, 1);
+            else if (header (b.id + ":t", "Targets", 1, own))   // liberados os ocultos: os targets da marca numa subaba, como no MadCatEQ
+                targetItems (b.id, 2);
         }
         else
             for (auto& s : b.subs)
                 if (header (s.group, s.label, 1, countGroup (s.group)))
                     targetItems (s.group, 2);
+        for (auto& s : xs) hiddenSub (s, 1);
     }
 
     if (header ("cus", u8 ("Custom"), 0, (int) state.presets.size()))
@@ -766,6 +947,38 @@ void MainComponent::refreshPresetList()
 
     presets.setEntries (std::move (e));
     if (kMobile) layoutPage();   // a altura da lista muda a página
+}
+
+void MainComponent::refreshMad()
+{
+    if (kMobile && tabPresets.getProperties()["claw"] != juce::var (state.mad))
+    {
+        tabPresets.getProperties().set ("claw", state.mad);
+        tabPresets.repaint();
+    }
+    refreshPresetList();
+}
+
+void MainComponent::onOneDone (const juce::String& id, const eq::Preset& p, const juce::String& sig)
+{
+    if (xJob == id) xJob.clear();
+    // trocou a FR, as restrições ou a normalização no meio: vale o próximo toque
+    if (sig != PresetCalculator::makeSignature (state.fr, state.aqPresets, state.nvo)) { refreshPresetList(); return; }
+    if (sig == calc.signature) calc.results[id] = p;
+    if (sig == state.tgCacheSig) { state.tgCache[id] = p; savePending = true; }
+    if (wantPreset == id)
+    {
+        if (calc.results.count (id) > 0) { selectPreset (id); return; }
+        // sem o cálculo dos targets valendo (ainda não começou): aplica direto
+        wantPreset.clear();
+        easyCancel();
+        state.selectedId = {};
+        genName = p.name;
+        state.work = p;
+        graph.setSelected (0);
+        workChanged (true);
+    }
+    refreshPresetList();
 }
 
 void MainComponent::refreshTitle()
@@ -912,9 +1125,9 @@ void MainComponent::refreshTargetOverlay()
     {
         if (state.selectedId.startsWith ("tg:"))
         {
-            for (auto& t : targets::all())
-                if (t.id() == state.selectedId)
+            if (auto* tp = targets::findById (state.selectedId))
                 {
+                    const auto& t = *tp;
                     // alinha o target como o Auto EQ viu (normalização do squiglink do grupo) com a FR desenhada
                     const auto nvT = state.nvo.apply (targets::nvForGroup (t.group)).n;
                     const double offT = squig::normalize (t.v, nvT).offset;
@@ -2284,6 +2497,7 @@ void MainComponent::applyTheme()
     if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
         w->setBackgroundColour (lnf.palette().bg);
     sendLookAndFeelChange();
+    egg.setColours (lnf.palette().fg, lnf.palette().bg, lnf.palette().bd);
     irPanel.setItems (&state.irs, state.graphRate);
     refreshPresetList();
     refreshPreamp();
@@ -2384,9 +2598,17 @@ void MainComponent::paintHeader (juce::Graphics& g)
     const float tw = juce::GlyphArrangement::getStringWidth (MadCatLookAndFeel::uiFont (20.0f, true), "MadCatOTR");
     g.setColour (p.mut);
     g.setFont (MadCatLookAndFeel::uiFont (13.0f));
-    g.drawText (kMobile ? u8 ("EQ para Android") : u8 ("EQ para Equalizer APO"), headerArea.withTrimmedLeft ((int) tw + 10), juce::Justification::centredLeft);
+    g.drawText (kMobile ? u8 ("EQ para Android") : u8 ("EQ para Equalizer APO"), headerArea.withTrimmedLeft ((int) tw + 6 + 18 + 10), juce::Justification::centredLeft);   // depois da pata
     if (kMobile) g.drawText ("Preamp", preLblArea, juce::Justification::centredLeft);
     else g.drawFittedText ("Preamp\ndB", preLblArea, juce::Justification::centredTop, 2);
+}
+
+// pata logo depois de "MadCatOTR" (18 px, com 8 px de folga para o toque), como no h1 do MadCatEQ
+void MainComponent::placePaw()
+{
+    const int tw = (int) std::ceil (juce::GlyphArrangement::getStringWidth (MadCatLookAndFeel::uiFont (20.0f, true), "MadCatOTR"));
+    egg.button.setBounds (headerArea.getX() + tw + 6 - 8, headerArea.getCentreY() - 17 + 1, 34, 34);
+    egg.layoutOverlay();
 }
 
 void MainComponent::resized()
@@ -2398,6 +2620,7 @@ void MainComponent::resized()
 
     auto head = all.removeFromTop (32);
     headerArea = head;
+    placePaw();
     gear.setBounds (head.removeFromRight (28).withSizeKeepingCentre (28, 28));
     head.removeFromRight (10);
     themeDark.setBounds (head.removeFromRight (28).withSizeKeepingCentre (28, 28));
@@ -2578,6 +2801,7 @@ void MainComponent::layoutPage()
 
     auto head = take (32, 10);
     headerArea = head;
+    placePaw();
     gear.setBounds (head.removeFromRight (32));
     head.removeFromRight (6);
     themeDark.setBounds (head.removeFromRight (32));

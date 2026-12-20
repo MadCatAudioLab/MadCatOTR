@@ -57,6 +57,8 @@ struct AppState
     juce::String updMode = "auto";
     juce::int64 updLast = 0;         // ms desde 1970 da última verificação que deu certo
 
+    bool mad = false;                // pata do título (como o mcX do MadCatEQ): presets ocultos liberados
+
 
     juce::StringArray openGroups { "cus" };
     juce::String tab = "bands";

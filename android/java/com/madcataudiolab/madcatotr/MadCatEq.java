@@ -15,6 +15,8 @@ import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 
 public final class MadCatEq
 {
@@ -191,6 +193,32 @@ public final class MadCatEq
     }
 
     // ---- Atualização ----
+    // Sons da pata do título (easter egg do MadCatEQ): um por vez, o novo corta o anterior. Devolve "" ou "!" + erro.
+    private static MediaPlayer paw;
+
+    public static String playSound (String path)
+    {
+        try
+        {
+            if (paw != null) { try { paw.release(); } catch (Exception ignored) {} paw = null; }
+            final MediaPlayer m = new MediaPlayer();
+            m.setAudioAttributes (new AudioAttributes.Builder()
+                .setUsage (AudioAttributes.USAGE_MEDIA)
+                .setContentType (AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build());
+            m.setDataSource (path);
+            m.setOnCompletionListener (new MediaPlayer.OnCompletionListener()
+            {
+                @Override public void onCompletion (MediaPlayer mp) { mp.release(); if (paw == mp) paw = null; }
+            });
+            m.prepare();
+            m.start();
+            paw = m;
+            return "";
+        }
+        catch (Exception e) { return "!" + e; }
+    }
+
     // Baixa o APK da Release (o DownloadManager segue o redirecionamento do GitHub e mostra o progresso na
     // notificação) e, ao terminar, abre o instalador do Android. O Android sempre pede a confirmação "Instalar";
     // na primeira vez ele mesmo pede para permitir que o MadCatOTR instale apps. Devolve "" ou "!" + erro.

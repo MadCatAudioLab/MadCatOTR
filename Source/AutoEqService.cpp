@@ -219,6 +219,21 @@ void PresetCalculator::rush (const juce::String& targetId)
         if (t.id() == targetId) { rushPool.addJob ([this, gen, tp = &t] { compute (*tp, gen); }); return; }
 }
 
+// Auto EQ de um target para a FR (o mesmo para os presets e para os ocultos).
+static eq::Preset fitTarget (const targets::Target& t, const std::vector<double>& grid, const squig::Config& cfg,
+                             const squig::Normalize& n, int limit, const std::function<bool()>& cancelled)
+{
+    const auto frC = curveWithOffset (grid, n);
+    const auto tgC = curveWithOffset (t.v, n);
+    const auto fl = fitFilters (frC, tgC, limit, cfg, cancelled);
+
+    eq::Preset p;
+    p.name = t.name.toStdString();
+    p.bands = toBands (fl);
+    p.preamp = fl.empty() ? 0.0 : std::round (squig::calcPreamp (frC, squig::apply (frC, fl)) * 10.0) / 10.0;
+    return p;
+}
+
 void PresetCalculator::compute (const targets::Target& t, int gen)
 {
     auto old = [this, gen] { return generation.load() != gen; };
@@ -232,14 +247,7 @@ void PresetCalculator::compute (const targets::Target& t, int gen)
         grid = fr.grid; cfg = cons.toConfig(); limit = cons.bands;
         n = nv.apply (targets::nvForGroup (t.group)).n;
     }
-    const auto frC = curveWithOffset (grid, n);
-    const auto tgC = curveWithOffset (t.v, n);
-    const auto fl = fitFilters (frC, tgC, limit, cfg, old);
-
-    eq::Preset p;
-    p.name = t.name.toStdString();
-    p.bands = toBands (fl);
-    p.preamp = fl.empty() ? 0.0 : std::round (squig::calcPreamp (frC, squig::apply (frC, fl)) * 10.0) / 10.0;
+    const auto p = fitTarget (t, grid, cfg, n, limit, old);
     {
         const juce::ScopedLock sl (lock);
         if (old()) return;
@@ -249,15 +257,32 @@ void PresetCalculator::compute (const targets::Target& t, int gen)
     triggerAsyncUpdate();
 }
 
+void PresetCalculator::computeOne (const targets::Target& t, const FrData& f, const AqConstraints& c, const NvOverride& nvo)
+{
+    if (f.empty()) return;
+    rushPool.addJob ([this, tp = &t, f, c, nvo]
+    {
+        const auto p = fitTarget (*tp, f.grid, c.toConfig(), nvo.apply (targets::nvForGroup (tp->group)).n, c.bands, {});
+        {
+            const juce::ScopedLock sl (lock);
+            onePending.push_back ({ tp->id(), makeSignature (f, c, nvo), p });
+        }
+        triggerAsyncUpdate();
+    });
+}
+
 void PresetCalculator::handleAsyncUpdate()
 {
     std::vector<std::pair<juce::String, eq::Preset>> got;
+    std::vector<One> ones;
     {
         const juce::ScopedLock sl (lock);
         got.swap (pending);
+        ones.swap (onePending);
     }
     for (auto& [id, p] : got) results[id] = p;
-    if (onProgress) onProgress();
+    if (! got.empty() && onProgress) onProgress();
+    for (auto& o : ones) if (onOne) onOne (o.id, o.p, o.sig);
 }
 
 // ---------------------------------------------------------------------------------------------

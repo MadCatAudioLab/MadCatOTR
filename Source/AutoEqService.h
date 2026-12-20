@@ -66,6 +66,10 @@ public:
     void stop();
     // Calcula já este target, na frente dos outros (a pessoa tocou nele antes de ficar pronto).
     void rush (const juce::String& targetId);
+    // Presets ocultos (pata do título): calculados só no toque, um de cada vez, com a FR e os ajustes do momento.
+    // O resultado chega por onOne (id, preset, assinatura com que foi calculado); quem chama decide se ainda vale.
+    void computeOne (const targets::Target& t, const FrData& fr, const AqConstraints& c, const NvOverride& nvo);
+    std::function<void (const juce::String&, const eq::Preset&, const juce::String&)> onOne;
     bool running() const { return busy.load(); }
     int done() const { return doneCount.load(); }
     int total() const { return totalCount; }
@@ -93,6 +97,8 @@ private:
     int totalCount = 0;
     juce::CriticalSection lock;
     std::vector<std::pair<juce::String, eq::Preset>> pending;
+    struct One { juce::String id, sig; eq::Preset p; };
+    std::vector<One> onePending;
 };
 
 namespace autoeqx

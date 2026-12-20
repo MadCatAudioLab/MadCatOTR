@@ -37,4 +37,7 @@ namespace androideq
 
     // Atualização: baixa o APK (url) e abre o instalador do Android ao terminar. "" ou "!" + erro.
     juce::String installUpdate (const juce::String& url);
+
+    // Sons da pata do título: toca o arquivo (mp3) pelo MediaPlayer; o novo corta o anterior. "" ou "!" + erro.
+    juce::String playSound (const juce::String& path);
 }

@@ -132,6 +132,7 @@ AppState fromVar (const juce::var& v)
     s.roomOn = (bool) v.getProperty ("roomOn", true);
     s.updMode = v.getProperty ("updMode", "auto").toString();
     s.updLast = (juce::int64) v.getProperty ("updLast", 0);
+    s.mad = (bool) v.getProperty ("mad", false);
     s.tab = v.getProperty ("tab", "bands").toString();
     if (auto* a = v["irs"].getArray()) for (auto& x : *a) s.irs.push_back (IrItem::fromVar (x));
     if (auto* a = v["openGroups"].getArray()) { s.openGroups.clear(); for (auto& x : *a) s.openGroups.add (x.toString()); }
@@ -188,6 +189,7 @@ juce::var toVar (const AppState& s)
     o->setProperty ("roomOn", s.roomOn);
     o->setProperty ("updMode", s.updMode);
     o->setProperty ("updLast", s.updLast);
+    o->setProperty ("mad", s.mad);
     o->setProperty ("tab", s.tab);
     juce::Array<juce::var> irl;
     for (auto& i : s.irs) irl.add (i.toVar());

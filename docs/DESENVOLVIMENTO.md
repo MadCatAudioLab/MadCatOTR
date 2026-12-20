@@ -24,7 +24,8 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | `Source/Squig.*` | Motor de Auto EQ, suavização e normalização (porte linha a linha do squig.link usado no MadCatEQ). C++ puro. |
 | `Source/EasyFit.*` | Cálculo do EasyEQ por região, em C++ puro: faixas e emendas, alvo de cada região e ajuste sem teto de bandas (repete sobre o que sobrou). |
 | `Source/FrCurve.*` | Leitura de arquivos de FR (txt/csv), média L/R. |
-| `Source/Targets.*` | Lista de targets (vem de `Resources/targets.json`), marcas, presets prontos e tabela do EasyEQ. |
+| `Source/Targets.*` | Lista de targets (vem de `Resources/targets.json`), marcas, presets prontos e tabela do EasyEQ. Também os presets ocultos (`hidden()`): o grupo `tjm` do `targets.json` e as FRs de IEMs de `Resources/iems.bin` (o bloco `crv` do MadCatEQ, copiado como está). |
+| `Source/PawEgg.*` | A pata do título (easter egg do MadCatEQ): vidas, sons (`Resources/paw/*.mp3`; no Windows pelo JUCE, no Android pelo `MediaPlayer`), tela escura e o desbloqueio (`state.mad`), que mostra as subabas IEMs/HuiHiFi. Os ocultos só são calculados no toque (`PresetCalculator::computeOne`). |
 | `Source/AutoEqService.*` | Liga o motor à interface: cálculo dos presets por target em segundo plano, Auto EQ manual, EasyEQ. |
 | `Source/ApoBridge.*` | Tudo que toca no Equalizer APO: achar a pasta, gravar, Include, backup, desativar outras linhas, desinstalar. Monta o arquivo: só o EQ, em `Stage: post-mix` (saídas). O microfone não passa mais pelo APO. |
 | `Source/MicInfo.h`, `Source/ApoElevate_win.cpp` | Microfones do Windows lidos do registro: nome, taxa e se o APO está neles. |

@@ -8,7 +8,8 @@ namespace
 {
 }
 
-const std::vector<Target>& all()
+// targets.json inteiro (como o TGTS_ALL do MadCatEQ): os do grupo tjm são os IEMs da Tanchjim que só a pata libera.
+static const std::vector<Target>& everything()
 {
     static const std::vector<Target> list = []
     {
@@ -29,10 +30,90 @@ const std::vector<Target>& all()
     return list;
 }
 
+const std::vector<Target>& all()
+{
+    static const std::vector<Target> list = []
+    {
+        std::vector<Target> out;
+        for (auto& t : everything()) if (t.group != "tjm") out.push_back (t);
+        return out;
+    }();
+    return list;
+}
+
 const Target* find (const juce::String& group, const juce::String& name)
 {
     for (auto& t : all())
         if (t.group == group && t.name == name) return &t;
+    return nullptr;
+}
+
+// Bloco "crv" do MadCatEQ (Resources/iems.bin): gzip de [tamanho do índice (uint32)][índice JSON][curvas].
+// Cada curva: 2ª diferença por ponto da grade (int8; -128 = vem um int32), passo H.s dB.
+const std::vector<Target>& hidden()
+{
+    static const std::vector<Target> list = []
+    {
+        std::vector<Target> out;
+        for (auto& t : everything()) if (t.group == "tjm") out.push_back (t);
+
+        juce::MemoryInputStream src (BinaryData::iems_bin, BinaryData::iems_binSize, false);
+        juce::GZIPDecompressorInputStream gz (&src, false, juce::GZIPDecompressorInputStream::gzipFormat);
+        juce::MemoryBlock mb;
+        gz.readIntoMemoryBlock (mb);
+        const auto* u = static_cast<const juce::uint8*> (mb.getData());
+        const size_t size = mb.getSize();
+        if (size < 4) return out;
+        auto rd32 = [&] (size_t p) { return (juce::int32) ((juce::uint32) u[p] | ((juce::uint32) u[p + 1] << 8) | ((juce::uint32) u[p + 2] << 16) | ((juce::uint32) u[p + 3] << 24)); };
+        const size_t hl = (size_t) rd32 (0);
+        if (4 + hl > size) return out;
+        const auto H = juce::JSON::parse (juce::String::fromUTF8 ((const char*) u + 4, (int) hl));
+        const int N = (int) H["n"];
+        const double step = (double) H["s"];
+        if (N != (int) squig::fValues().size()) return out;
+        size_t p = 4 + hl;
+        bool bad = false;
+        auto next = [&]
+        {
+            std::vector<double> v ((size_t) N);
+            juce::int64 a = 0, d = 0;
+            for (int i = 0; i < N; ++i)
+            {
+                if (p >= size) { bad = true; break; }
+                juce::int64 x = (juce::int8) u[p++];
+                if (x == -128) { if (p + 4 > size) { bad = true; break; } x = rd32 (p); p += 4; }
+                d += x; a += d;
+                v[(size_t) i] = std::round ((double) a * step * 100.0) / 100.0;
+            }
+            return v;
+        };
+        auto add = [&] (const char* g, const juce::String& f, const juce::String& n)
+        {
+            Target t; t.group = g; t.folder = f; t.name = n; t.v = next();
+            if (! bad) out.push_back (std::move (t));
+        };
+        auto names = [&] (const char* g)
+        {
+            if (auto* a = H[g].getArray()) for (auto& n : *a) add (g, {}, n.toString());
+        };
+        names ("crim");
+        names ("mdm");
+        if (auto* a = H["mdh"].getArray())   // [[marca, [nomes]], ...]
+            for (auto& fl : *a)
+                if (auto* l = fl[1].getArray())
+                    for (auto& n : *l) add ("mdh", fl[0].toString(), n.toString());
+        names ("c7m");
+        names ("eam");
+        names ("prm");
+        return out;
+    }();
+    return list;
+}
+
+const Target* findById (const juce::String& id)
+{
+    for (auto& t : all()) if (t.id() == id) return &t;
+    for (auto& t : hidden()) if (t.id() == id) return &t;
     return nullptr;
 }
 
@@ -41,10 +122,15 @@ const std::vector<RawPreset>& raws()
     // Presets fixos do MadCatEQ (RAWP): [frequência, ganho, Q], todos PK.
     struct R { const char* g; const char* n; double p; std::vector<std::array<double, 3>> b; };
     static const std::vector<R> src = {
-        { "kz", "Music Balanced", 0, {} },
-        { "kz", "Bass Boost", -8, { { 15, -1, 3 }, { 50, 3, 2.2 }, { 100, -1.5, 3 }, { 4000, -1.5, 5 }, { 6000, 3, 2 } } },
-        { "kz", "Standard Gaming", -6, { { 27, -4, 1 }, { 4000, -2, 5 }, { 48, -4, 3 }, { 1900, 2, 1.2 }, { 6000, 1, 1.5 } } },
-        { "kz", "Immersive Gaming", -6, { { 27, -4, 1 }, { 4000, -3, 5 }, { 48, -4, 3 }, { 1900, 6, 1.2 }, { 6000, 1, 1.5 } } },
+        // os 4 modos do botão das DACs KZ, emparelhados pela cor do LED (do MadCatEQ): 1 = KZ AM02, 2 = KZ M2 (e a KZ AM02 nova)
+        { "kz", "Music Balanced 1", 0, {} },
+        { "kz", "Music Balanced 2", 0, { { 400, 1, 2 }, { 6000, 1, 2 }, { 10000, 1, 3 } } },
+        { "kz", "Bass Boost 1", -8, { { 15, -1, 3 }, { 50, 3, 2.2 }, { 100, -1.5, 3 }, { 4000, -1.5, 5 }, { 6000, 3, 2 } } },
+        { "kz", "Bass Boost 2", -6, { { 30, -1, 2 }, { 100, 2, 2 }, { 300, 2, 2 }, { 3000, -1, 2 } } },
+        { "kz", "Standard Gaming 1", -6, { { 27, -4, 1 }, { 4000, -2, 5 }, { 48, -4, 3 }, { 1900, 2, 1.2 }, { 6000, 1, 1.5 } } },
+        { "kz", "Standard Gaming 2", -6, { { 30, -2, 1 }, { 200, 1, 2 }, { 400, 1, 2 }, { 2000, 1, 3 }, { 5000, 1, 2 } } },
+        { "kz", "Immersive Gaming 1", -6, { { 27, -4, 1 }, { 4000, -3, 5 }, { 48, -4, 3 }, { 1900, 6, 1.2 }, { 6000, 1, 1.5 } } },
+        { "kz", "Immersive Gaming 2", -6, { { 30, -3, 1 }, { 300, 2, 2 }, { 2000, 2, 2 }, { 5000, 2, 2 }, { 6000, 1, 2 } } },
         // KZ ACOUSTICS V1.1 (Windows), aba Earbuds (do MadCatEQ)
         { "kz", "Delta 1", -1.1, { { 99, 1, 2 }, { 3000, -2.5, 2 }, { 12000, -4.7, 2 }, { 6300, -4.7, 2 }, { 460, 1.1, 2 } } },
         { "kz", "Delta 2", -2, { { 100, 1.5, 2 }, { 3000, -2.6, 2 }, { 12000, -4.7, 2 }, { 7200, -4.7, 2 }, { 472, 2, 2 } } },
@@ -83,15 +169,17 @@ const std::vector<RawPreset>& raws()
 const std::vector<Brand>& brands()
 {
     static const std::vector<Brand> list = {
-        { "kz",   u8 ("Knowledge Zenith\xc2\xae"), {} },
-        { "tj",   u8 ("Tanchjim\xc2\xae"), { { "dev", "Device" }, { "game", "Game EQ" }, { "iem", "Targets" } } },
-        { "fiio", u8 ("FiiO\xc2\xae"), {} },
-        { "cri",  u8 ("Crinacle\xc2\xae 5128"), {} },
-        { "cri7", u8 ("Crinacle\xc2\xae 711"), {} },
-        { "epz",  u8 ("EPZ\xc2\xae"), { { "epzm", "Music" }, { "epzg", "Game" } } },
-        { "prc",  u8 ("Practiphile\xc2\xae 711"), {} },
-        { "sr",   u8 ("Super Review\xc2\xae 711"), {} },
-        { "ank",  u8 ("Ankramutt\xc2\xae 711"), {} },
+        { "kz",   u8 ("Knowledge Zenith\xc2\xae"), {}, {} },
+        { "tj",   u8 ("Tanchjim\xc2\xae"), { { "dev", "Device" }, { "game", "Game EQ" }, { "iem", "Targets" } }, { { "tjm", "IEMs" } } },
+        { "md",   u8 ("Moondrop\xc2\xae"), { { "mdt", "Targets" } }, { { "mdm", "IEMs" }, { "mdh", "HuiHiFi" } } },
+        { "fiio", u8 ("FiiO\xc2\xae"), {}, {} },
+        { "cri",  u8 ("Crinacle\xc2\xae 5128"), {}, { { "crim", "IEMs" } } },
+        { "cri7", u8 ("Crinacle\xc2\xae 711"), {}, { { "c7m", "IEMs" } } },
+        { "epz",  u8 ("EPZ\xc2\xae"), { { "epzm", "Music" }, { "epzg", "Game" } }, {} },
+        { "prc",  u8 ("Practiphile\xc2\xae 711"), {}, { { "prm", "IEMs" } } },
+        { "sr",   u8 ("Super Review\xc2\xae 711"), {}, {} },
+        { "ank",  u8 ("Ankramutt\xc2\xae 711"), {}, {} },
+        { "ea",   u8 ("EarphoneArchive\xc2\xae 5128"), {}, { { "eam", "IEMs" } } },
     };
     return list;
 }
@@ -102,6 +190,8 @@ juce::String groupLabel (const juce::String& g)
     {
         if (b.id == g) return b.label;
         for (auto& s : b.subs)
+            if (s.group == g) return b.label + " " + s.label;
+        for (auto& s : b.hidden)
             if (s.group == g) return b.label + " " + s.label;
     }
     return g;
@@ -118,7 +208,7 @@ Nv nvDefault()
 Nv nvForGroup (const juce::String& g)
 {
     Nv n = nvDefault();
-    if (g == "prc" || g == "sr") n.n.hz = 500;
+    if (g == "prc" || g == "prm" || g == "sr") n.n.hz = 500;   // prm: IEMs do Practiphile (mesmo squig.link)
     if (g == "ank") { n.n.byHz = true; n.n.hz = 1000; n.n.smooth = 10; }
     return n;
 }

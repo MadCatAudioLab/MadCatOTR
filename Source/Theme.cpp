@@ -1,4 +1,5 @@
 #include "Theme.h"
+#include "PawEgg.h"
 
 MadCatLookAndFeel::MadCatLookAndFeel()
 {
@@ -143,6 +144,18 @@ void MadCatLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
         float x = just == "left" ? tr.getX() : r.getCentreX() - total / 2;
         drawIcon (g, icon, { x, r.getCentreY() - s / 2, s, s }, c);
         g.drawText (text, juce::Rectangle<float> (x + s + 8, r.getY(), tw + 4, r.getHeight()), juce::Justification::centredLeft, false);
+        return;
+    }
+
+    if (b.getProperties()["claw"])   // aba Presets do celular depois da pata (garras ao lado do nome, como no MadCatEQ)
+    {
+        const float ch = juce::jmin (16.0f, r.getHeight() * 0.5f), cw = ch * 30.0f / 26.0f, gap = 5.0f;
+        const float tw = juce::jmin (juce::GlyphArrangement::getStringWidth (font, text), tr.getWidth() - cw - gap);
+        const float x = r.getCentreX() - (tw + gap + cw) / 2;
+        g.drawFittedText (text, juce::Rectangle<float> (x, r.getY(), tw + 1, r.getHeight()).toNearestInt(), juce::Justification::centredLeft, 1, 0.9f);
+        auto p = paw::clawPath();
+        p.applyTransform (juce::AffineTransform::scale (cw / 30.0f).translated (x + tw + gap, r.getCentreY() - ch / 2));
+        g.fillPath (p);
         return;
     }
 

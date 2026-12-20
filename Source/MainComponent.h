@@ -14,6 +14,7 @@
 #include "PresetStore.h"
 #include "Targets.h"
 #include "Theme.h"
+#include "PawEgg.h"
 
 // Lista lateral: grupos por marca (como o MadCatEQ), com subgrupos e os presets do usuário.
 // Imagem do fone ao lado do nome da FR (clique ou arraste uma imagem aqui).
@@ -35,14 +36,25 @@ private:
     bool hover = false;
 };
 
+// Busca nas subabas grandes dos presets ocultos (mais de 40), como o campo "Buscar…" do MadCatEQ.
+class SearchField : public juce::TextEditor
+{
+public:
+    SearchField();
+    void mouseUp (const juce::MouseEvent& e) override { TextEditor::mouseUp (e); fieldux::openKeyboard (*this); }
+    void lookAndFeelChanged() override;
+};
+
 class PresetList : public juce::Component
 {
 public:
     struct Entry
     {
         juce::String id, label;
-        int level = 0;            // 0 = grupo, 1 = subgrupo/preset, 2 = preset em subgrupo
+        int level = 0;            // 0 = grupo, 1 = subgrupo/preset, 2 = preset em subgrupo, 3 = preset numa pasta de marca (HuiHiFi)
         bool header = false, open = false, enabled = true, user = false, selected = false, modified = false;
+        bool search = false;      // campo de busca (id = "xq:" + grupo; label = o que está escrito)
+        bool note = false;        // texto solto ("Nada encontrado.")
         juce::String count, tip;
     };
 
@@ -51,6 +63,7 @@ public:
     void resized() override;
 
     std::function<void (const juce::String&)> onPick, onRename, onDelete, onToggleGroup;
+    std::function<void (const juce::String& group, const juce::String& text)> onSearch;
 
     // Celular (como no MadCatEQ): a lista inteira na página, sem rolagem própria, e o + no grupo Custom.
     std::function<void()> onAddCustom;
@@ -65,8 +78,10 @@ private:
     juce::Viewport view;
     juce::Component content;
     std::vector<Entry> entries;
-    juce::OwnedArray<juce::TextButton> buttons;
-    juce::OwnedArray<juce::Label> counts;
+    juce::OwnedArray<juce::TextButton> buttons;   // nullptr nas linhas de busca e de texto solto
+    juce::OwnedArray<juce::Label> counts;          // nullptr onde não há contagem
+    juce::OwnedArray<juce::Label> notes;           // na ordem das linhas "note"
+    std::map<juce::String, std::unique_ptr<SearchField>> searches;   // ficam vivos entre as montagens (não perdem o foco)
     std::unique_ptr<juce::TextButton> ren, del;
 };
 
@@ -106,6 +121,12 @@ private:
     void refreshTargetOverlay();
     void startPresetCalc (bool force);
     void onCalcProgress();
+    // presets ocultos (pata do título): calculados no toque
+    void onOneDone (const juce::String& id, const eq::Preset& p, const juce::String& sig);
+    void refreshMad();   // garras na aba Presets do celular e a lista
+    juce::String xJob;   // oculto em cálculo
+    std::map<juce::String, juce::String> xQuery;   // busca de cada subaba oculta
+    std::set<juce::String> xfOpen;                 // pastas de marca abertas (HuiHiFi)
     void runManualAutoEq();
     // EasyEQ: o toque liga, troca ou desliga o estilo de uma região, sem mexer nas outras
     bool easyActive() const;
@@ -193,6 +214,7 @@ private:
     juce::TextButton frBtn, frClear;
     PhoneImageSlot imgSlot;
     PresetList presets;
+    PawEgg egg;
     // Celular: uma página só que rola, na ordem do MadCatEQ (FR, gráfico, preamp, salvar, presets, Auto EQ, EasyEQ).
     struct Page : public juce::Component
     {
@@ -208,6 +230,7 @@ private:
     void refreshPage();
     void layoutPage();
     void paintHeader (juce::Graphics&);
+    void placePaw();
     bool isOpen (const char* id) const { return state.openGroups.contains (id); }
     void toggleOpen (const char* id);
     void tunePresets();

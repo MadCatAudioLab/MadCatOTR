@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # Versão do app WINDOWS (a do Android fica em android/VERSION)
-project(MadCatOTR VERSION 0.8.3 LANGUAGES C CXX)
+project(MadCatOTR VERSION 0.8.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,7 +46,9 @@ juce_add_gui_app(MadCatOTR
 juce_generate_juce_header(MadCatOTR)
 
 juce_add_binary_data(MadCatOTRData SOURCES
-    Resources/cat.jpg Resources/targets.json
+    Resources/cat.jpg Resources/targets.json Resources/iems.bin
+    Resources/paw/paw_a.mp3 Resources/paw/paw_b.mp3 Resources/paw/paw_c.mp3 Resources/paw/paw_d.mp3 Resources/paw/paw_e.mp3
+    Resources/paw/paw_f.mp3 Resources/paw/paw_h.mp3 Resources/paw/paw_x.mp3 Resources/paw/paw_r.mp3
     Resources/rooms/rooms.json Resources/rooms/room_A.wav Resources/rooms/room_B.wav Resources/rooms/room_D.wav)
 
 target_sources(MadCatOTR PRIVATE
@@ -68,7 +70,8 @@ target_sources(MadCatOTR PRIVATE
     Source/Updater.cpp
     Source/AndroidEq.cpp
     Source/FilePick.cpp
-    Source/RoomEngine.cpp)
+    Source/RoomEngine.cpp
+    Source/PawEgg.cpp)
 
 # Mostra no PC a tela do celular (layout estreito, sem as abas IR e Sala), para testar o visual do Android.
 option(MADCAT_PREVIEW_MOBILE "Layout do celular no PC" OFF)
