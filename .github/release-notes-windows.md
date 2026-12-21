@@ -2,7 +2,7 @@
 
 **Windows:** download `MadCatOTR-{V}-setup.exe` and run it. If Equalizer APO is not installed, it is installed along with it: tick your headphones in its window and restart Windows at the end. Without installing: the portable `.zip` (needs Equalizer APO already installed).
 
-**New presets (from MadCatEQ):** Moondrop® (Targets) and EarphoneArchive® 5128. Knowledge Zenith® now has the 4 modes of both DAC families: "1" = KZ AM02, "2" = KZ M2 (and the new KZ AM02).
+**New: per-output profile.** The new button next to "EQ on" shows where the sound is going. Tap it to link the current preset to those headphones, DAC or speakers, or to leave that output without EQ. The preset turns on by itself when the output changes, even with the app closed. Equalizer APO must be installed on each output (Device Selector).
 
 Android: see the `-android` Release.
 
@@ -12,6 +12,6 @@ Android: see the `-android` Release.
 
 **Windows:** baixe `MadCatOTR-{V}-setup.exe` e execute. Se o Equalizer APO não estiver instalado, ele é instalado junto: marque o seu fone na janela dele e reinicie o Windows no fim. Sem instalar: o `.zip` portátil (precisa do Equalizer APO já instalado).
 
-**Presets novos (do MadCatEQ):** Moondrop® (Targets) e EarphoneArchive® 5128. A Knowledge Zenith® agora tem os 4 modos das duas famílias de DAC: "1" = KZ AM02, "2" = KZ M2 (e a KZ AM02 nova).
+**Novo: perfil por saída.** O botão novo ao lado de "EQ ligado" mostra para onde o som está indo. Clique nele para vincular o preset atual àquele fone, DAC ou caixa, ou para deixar aquela saída sem EQ. O preset entra sozinho quando a saída muda, mesmo com o app fechado. O Equalizer APO precisa estar instalado em cada saída (Device Selector).
 
 Android: veja a Release `-android`.

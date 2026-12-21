@@ -25,7 +25,12 @@ namespace androideq
     void bandsFor (const eq::Preset& p, std::vector<float>& cutoffs, std::vector<float>& gainsDb);
 
     bool supported();             // true só no Android
-    void apply (bool on, const eq::Preset& p, double extraPreampDb);
+    void apply (bool on, const eq::Preset& p, double extraPreampDb, const juce::String& liveKey);
+
+    // Perfil por saída: curvas de cada saída vinculada (outputs::toService) e a saída atual ("chave\nnome\n0/1").
+    juce::String setBinds (const juce::String& json);
+    juce::String currentOutput();
+
     Status status();
     void setGlobalMode (bool global);
 

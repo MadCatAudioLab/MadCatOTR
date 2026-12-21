@@ -6,6 +6,7 @@
 #include "EqCore.h"
 #include "AutoEqService.h"
 #include "IrStore.h"
+#include "OutputBinds.h"
 
 struct StoredPreset
 {
@@ -59,6 +60,11 @@ struct AppState
 
     bool mad = false;                // pata do título (como o mcX do MadCatEQ): presets ocultos liberados
 
+    // perfil por saída: vínculos, a saída para a qual a tela foi ajustada e o ajuste não salvo que uma troca
+    // automática tirou da tela (dá para trazer de volta pelo botão da saída)
+    std::vector<OutBind> outBinds;
+    juce::String outKey;
+    std::optional<StoredPreset> outStash;
 
     juce::StringArray openGroups { "cus" };
     juce::String tab = "bands";

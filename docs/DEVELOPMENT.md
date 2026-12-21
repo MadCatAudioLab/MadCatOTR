@@ -32,6 +32,7 @@ MadCatOTR **does not process audio**. It builds Equalizer APO's configuration te
 | `Source/ApoElevate_win.cpp` | Asks for UAC once to unlock the APO folder (only if the installer did not already). |
 | `Source/IrStore.*` | IRs: stores the `.wav` files, converts them to the device sample rate and builds the `Convolution:` lines. |
 | `Source/RoomSim.*` | Speaker simulation (Room tab): loads the embedded rooms, mixes direct sound and room, level match, anti-clipping headroom, writes 4 mono `.wav` and the `Copy`/`Convolution` lines. |
+| `Source/OutputBinds.*` | Per-output profile: current output, per-device APO text (`If: tolower(deviceGuid) == …`) and the curves for `EqService`. The screen logic is at the end of `MainComponent.cpp`. `state.outKey` = the output the screen was set for. Testing on Linux: `MADCATOTR_SIM_OUT=file` with key, name, speaker (0/1) and APO (0/1), one per line. |
 | `Source/Updater.*` | Update check via GitHub Releases (downloads and runs the setup). |
 | `Source/PhoneImage.*` | Headphone image (analysis, crop dialog, JPEG in base64). |
 | `Source/PresetStore.*` | State saved in `%APPDATA%\MadCatOTR\state.json` (presets, FR, options, language). |

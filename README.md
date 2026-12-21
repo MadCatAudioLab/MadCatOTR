@@ -47,6 +47,7 @@ The IR tab is Windows only. Everything else (presets, FR, targets, Auto EQ, Easy
 Everything you need to change, build and release is in **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**. In short:
 
 - **Build on Windows:** Visual Studio 2022 (with *Desktop development with C++*) + CMake, then run `build.bat`.
+- **Per-output profile:** link a preset to each pair of headphones, DAC or speakers; it turns on by itself when that is the audio output, even with the app closed.
 - **One code base for both:** Windows and Android use the same C++/JUCE code (EQ, Auto EQ, screen); only the audio bridge changes (`ApoBridge` on Windows, `AndroidEq` + `android/java` on Android).
 - **Every push** to GitHub builds both apps, runs the tests and produces the installer, the `.zip` and the APK (*Actions* tab).
 - **Release a version:** Windows and Android are released separately. Windows: change the version in `CMakeLists.txt`; Android: change `android/VERSION`. Push to `main` and only that platform's Release is published (`v<version>-win` or `v<version>-android`).

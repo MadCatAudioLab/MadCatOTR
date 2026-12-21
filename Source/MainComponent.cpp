@@ -332,6 +332,9 @@ MainComponent::MainComponent()
     othersBtn.getProperties().set ("dashed", true);
     othersBtn.onClick = [this] { onOthersButton(); };
     for (auto* b : { &apoBtn, &eqOnBtn, &othersBtn }) addAndMakeVisible (*b);
+    pill (outBtn, "headphones");
+    outBtn.onClick = [this] { onOutButton(); };
+    addChildComponent (outBtn);
 
     for (int i = 0; i < (int) std::size (rates); ++i)
         rateBox.addItem (u8 ("Taxa ") + juce::String (rates[i] / 1000.0, ((int) rates[i] % 1000) != 0 ? 1 : 0) + " kHz", i + 1);
@@ -703,6 +706,8 @@ void MainComponent::workChanged (bool structural)
         anchorOn = false;
         anchorBtn.setToggleState (false, juce::dontSendNotification);
     }
+    // mudança feita pela pessoa: a tela passa a valer para a saída atual
+    if (! outApplying && outDev.key.isNotEmpty()) state.outKey = outDev.key;
     if (structural)
     {
         bands.setPreset (&state.work);
@@ -1643,7 +1648,9 @@ void MainComponent::applyToApo()
 {
    #if JUCE_ANDROID || MADCAT_PREVIEW_MOBILE
     // Android: o EQ global (DynamicsProcessing) recebe a curva da tela já amostrada; sem IRs nem sala.
-    androideq::apply (state.eqOn, state.work, anchorMatchDb());
+    refreshBindPresets();
+    if (const auto b = outputs::toService (state.outBinds); b != outPushed) { outPushed = b; androideq::setBinds (b); }
+    androideq::apply (state.eqOn, state.work, anchorMatchDb(), state.outKey);
     refreshAndroidUi();
     return;
    #endif
@@ -1664,15 +1671,25 @@ void MainComponent::applyToApo()
         }
         refreshRoomInfo (rp.headroomDb, roomErr);
 
-        auto p = state.work;
-        p.preamp -= rp.headroomDb;
-        p.preamp += anchorMatchDb();   // A/B da âncora no mesmo volume
-        auto lines = juce::StringArray::fromLines (u8 (eq::toApo (p)));
         const auto irLines = irs::apoLines (state.irs, s.configDir, state.graphRate, irErrors);
-        // ordem: preamp, IRs, EQ do fone, sala (EQ e sala são lineares, a ordem entre eles não muda o som)
-        if (irLines.isNotEmpty()) lines.insert (1, irLines.trimEnd());
-        if (state.roomOn && rp.lines.length() > 1) lines.add (rp.lines.trimEnd());
-        text = lines.joinIntoString ("\n");
+        auto compose = [&] (eq::Preset p, double extraDb)
+        {
+            p.preamp += extraDb - rp.headroomDb;
+            auto lines = juce::StringArray::fromLines (u8 (eq::toApo (p)));
+            // ordem: preamp, IRs, EQ do fone, sala (EQ e sala são lineares, a ordem entre eles não muda o som)
+            if (irLines.isNotEmpty()) lines.insert (1, irLines.trimEnd());
+            if (state.roomOn && rp.lines.length() > 1) lines.add (rp.lines.trimEnd());
+            return lines.joinIntoString ("\n");
+        };
+        // Perfil por saída: cada dispositivo vinculado tem o seu trecho; os outros (e o que está na tela) levam a tela.
+        refreshBindPresets();
+        std::vector<std::pair<juce::String, juce::String>> sections;
+        for (auto& b : state.outBinds)
+        {
+            if (b.off) sections.emplace_back (b.key, "# sem EQ nesta saida");
+            else if (b.key != state.outKey) sections.emplace_back (b.key, compose (b.preset, 0.0));
+        }
+        text = outputs::perDevice (sections, compose (state.work, anchorMatchDb()));   // A/B da âncora no mesmo volume
     }
     else
         text = "# EQ e IRs desligados no MadCatOTR (bypass)\n";
@@ -2508,6 +2525,9 @@ void MainComponent::timerCallback()
 {
     const auto now = juce::Time::getMillisecondCounter();
 
+    // saída de áudio: na abertura (antes de aplicar o EQ) e a cada segundo
+    if (! outSeen || ticks % 50 == 25) { outSeen = true; syncOutput(); }
+
     // grava no APO no máximo a cada 40 ms, inclusive durante o arrasto (o APO recarrega em ~10 ms
     // depois de perceber a mudança do arquivo), então o som acompanha a mão
     if (applyPending && now - lastApplyMs >= 40)
@@ -2638,6 +2658,12 @@ void MainComponent::resized()
         row.removeFromLeft (8);
         rateBox.setBounds (row.removeFromRight (130).reduced (0, 4));
         row.removeFromRight (8);
+        if (outBtn.isVisible())
+        {
+            const int room = row.getWidth() - (othersBtn.isVisible() ? width (othersBtn.getButtonText()) - 12 : 0);
+            outBtn.setBounds (row.removeFromLeft (juce::jlimit (120, juce::jmax (120, room), width (outBtn.getButtonText()))));
+            row.removeFromLeft (8);
+        }
         if (othersBtn.isVisible())
             othersBtn.setBounds (row.removeFromLeft (juce::jmin (row.getWidth(), width (othersBtn.getButtonText()) - 20)));
     }
@@ -2812,6 +2838,7 @@ void MainComponent::layoutPage()
     eqOnBtn.setBounds (row.removeFromRight (juce::jmin (130, row.getWidth() / 3)));
     row.removeFromRight (6);
     apoBtn.setBounds (row);
+    if (outBtn.isVisible()) outBtn.setBounds (take (34, 8));
 
     row = take (38, calcLbl.isVisible() ? 4 : 10);
     imgSlot.setBounds (row.removeFromLeft (38));
@@ -2884,6 +2911,180 @@ void MainComponent::layoutPage()
         const int h = 18 * lines + 18;
         toastLbl.setBounds ((getWidth() - tw) / 2, screen.getBottom() - h - 24, tw, h);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Perfil por saída
+
+OutBind* MainComponent::findBind (const juce::String& key)
+{
+    for (auto& b : state.outBinds) if (b.key == key) return &b;
+    return nullptr;
+}
+
+juce::String MainComponent::bindName (const OutBind& b) const
+{
+    if (b.off) return u8 ("sem EQ");
+    if (const auto p = findPreset (b.presetId)) return p->id.startsWith ("builtin:") ? u8 ("sem EQ") : u8 (p->preset.name);
+    return u8 (b.preset.name);
+}
+
+// Os presets vinculados mudam (editados e salvos, recalculados com outra FR): a cópia acompanha.
+void MainComponent::refreshBindPresets()
+{
+    for (auto& b : state.outBinds)
+        if (! b.off)
+            if (const auto p = findPreset (b.presetId)) b.preset = p->preset;
+}
+
+void MainComponent::syncOutput()
+{
+    const auto now = outputs::current();
+    const bool changed = ! (now == outDev);
+    outDev = now;
+    if (outDev.key.isNotEmpty() && outDev.key != state.outKey)
+        if (auto* b = findBind (outDev.key); b != nullptr && ! b->off) applyBind (*b);
+    if (changed) refreshOutUi();
+}
+
+void MainComponent::applyBind (const OutBind& b)
+{
+    const juce::ScopedValueSetter<bool> applying (outApplying, true);
+    const auto p = findPreset (b.presetId);
+    const auto next = p ? p->preset : b.preset;
+    easyCancel();
+    wantPreset.clear();
+
+    // o que estava na tela sem salvar não se perde
+    const auto& cur = anchorOn ? anchorEdit : state.work;
+    const bool unsaved = (anchorOn || isModified())
+                         && ! (cur.bands == next.bands && cur.graphic == next.graphic && std::abs (cur.preamp - next.preamp) < 0.005);
+    if (unsaved)
+    {
+        StoredPreset sp;
+        sp.id = state.selectedId;
+        sp.preset = cur;
+        if (genName.isNotEmpty()) sp.preset.name = genName.toStdString();
+        state.outStash = sp;
+    }
+    anchorOn = false;
+    anchorBtn.setToggleState (false, juce::dontSendNotification);
+
+    state.outKey = b.key;
+    state.work = next;
+    state.selectedId = p ? b.presetId : juce::String();
+    genName = p ? juce::String() : u8 (b.preset.name);
+    graph.setSelected (0);
+    workChanged (true);
+    refreshPresetList();
+    refreshTargetOverlay();
+    toast (outputs::label (b.key, b.name) + ": " + bindName (b)
+           + (unsaved ? u8 (". O ajuste que não estava salvo ficou guardado no botão da saída.") : juce::String()));
+}
+
+void MainComponent::bindOutput (bool off)
+{
+    if (outDev.key.isEmpty()) return;
+    if (! off && (isModified() || anchorOn))
+    {
+        if (anchorOn) toggleAnchor();   // vale a edição, não o original
+        if (isModified()) quickSave();
+    }
+    OutBind b;
+    b.key = outDev.key;
+    b.name = outDev.name;
+    b.off = off;
+    if (! off)
+    {
+        b.presetId = state.selectedId;
+        b.preset = state.work;
+    }
+    if (auto* old = findBind (b.key)) *old = b; else state.outBinds.push_back (b);
+    state.outKey = outDev.key;
+    bindsChanged();
+    toast (outputs::label (b.key, b.name) + ": " + bindName (b));
+}
+
+void MainComponent::unbindOutput (const juce::String& key)
+{
+    auto& v = state.outBinds;
+    v.erase (std::remove_if (v.begin(), v.end(), [&] (const OutBind& b) { return b.key == key; }), v.end());
+    bindsChanged();
+}
+
+void MainComponent::bindsChanged()
+{
+    applyPending = true;
+    saveNow();
+    refreshOutUi();
+}
+
+void MainComponent::refreshOutUi()
+{
+    outBtn.setVisible (outDev.key.isNotEmpty());
+    const auto name = outputs::label (outDev.key, outDev.name);
+    juce::String t;
+    if (auto* b = findBind (outDev.key)) t = name + juce::String::fromUTF8 (" \xe2\x86\x92 ") + bindName (*b);
+    else if (outDev.speaker && ! state.outBinds.empty()) t = name + juce::String::fromUTF8 (" \xe2\x86\x92 ") + u8 ("sem EQ");
+    else t = u8 ("Saída: ") + name;
+    outBtn.setButtonText (t);
+    outBtn.setTooltip (u8 ("Perfil por saída: o preset vinculado a este fone, DAC ou caixa entra sozinho quando ele é a saída de áudio."));
+    resized();
+}
+
+void MainComponent::onOutButton()
+{
+    syncOutput();
+    if (outDev.key.isEmpty()) return;
+    auto* b = findBind (outDev.key);
+    juce::PopupMenu m;
+    if (! kMobile && ! outDev.apo)
+        m.addItem (u8 ("O Equalizer APO não está nesta saída: abrir o Device Selector"), [this]
+        {
+            if (! apo.openDeviceSelector()) toast (u8 ("Device Selector do Equalizer APO não encontrado."), true);
+        });
+    const bool unsaved = anchorOn || isModified();
+    const auto current = findPreset (state.selectedId);
+    juce::String use;
+    if (unsaved) use = u8 ("Salvar o ajuste da tela e usar nesta saída");
+    else use = u8 ("Usar nesta saída: ") + (state.selectedId.startsWith ("builtin:") || ! current ? u8 ("sem EQ") : u8 (current->preset.name));
+    m.addItem (use, true, b != nullptr && ! b->off && ! unsaved && b->presetId == state.selectedId,
+               [this] { bindOutput (state.selectedId.startsWith ("builtin:") && ! isModified()); });
+    if (! (state.selectedId.startsWith ("builtin:") && ! unsaved))
+        m.addItem (u8 ("Sem EQ nesta saída"), true, b != nullptr && b->off, [this] { bindOutput (true); });
+    if (b != nullptr) m.addItem (u8 ("Desvincular esta saída"), [this, key = outDev.key] { unbindOutput (key); });
+
+    if (state.outStash)
+    {
+        m.addSeparator();
+        m.addItem (u8 ("Voltar ao ajuste não salvo: ") + u8 (state.outStash->preset.name), [this]
+        {
+            if (! state.outStash) return;
+            const auto s = *state.outStash;
+            state.outStash.reset();
+            easyCancel();
+            state.selectedId = findPreset (s.id) ? s.id : juce::String();
+            genName = state.selectedId.isEmpty() ? u8 (s.preset.name) : juce::String();
+            state.work = s.preset;
+            graph.setSelected (0);
+            workChanged (true);
+            refreshPresetList();
+            refreshTargetOverlay();
+        });
+    }
+
+    juce::PopupMenu others;
+    for (auto& o : state.outBinds)
+        if (o.key != outDev.key)
+        {
+            const auto label = outputs::label (o.key, o.name);
+            others.addItem (label + ": " + bindName (o), [this, key = o.key, label]
+            {
+                confirm (u8 ("Desvincular"), label, u8 ("Desvincular"), [this, key] { unbindOutput (key); });
+            });
+        }
+    if (others.getNumItems() > 0) { m.addSeparator(); m.addSubMenu (u8 ("Outras saídas vinculadas"), others); }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (outBtn));
 }
 
 // ---------------------------------------------------------------------------------------------

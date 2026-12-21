@@ -3,6 +3,9 @@
 // Cada player que anuncia a sua sessão (ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION: Spotify, YouTube Music,
 // Poweramp, Deezer e outros) recebe um DynamicsProcessing com o EQ. No modo global o EQ vai também na
 // sessão 0 (a mistura de saída), que pega os apps que não se anunciam, mas não funciona em todo aparelho.
+//
+// Perfil por saída: ao trocar de fone, usa a curva vinculada àquela saída, mesmo com o app fechado. Com algum
+// vínculo feito, o alto-falante do celular fica sem EQ (a não ser que ele também tenha um vínculo).
 package com.madcataudiolab.madcatotr;
 
 import android.app.Notification;
@@ -18,8 +21,17 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.MediaRouter;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -35,6 +47,47 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
 
     private final Map<Integer, DynamicsProcessing> effects = new HashMap<>();
     private String error = "";
+
+    // O que está valendo agora (depende da saída)
+    private float[] freqs = new float[0], gains = new float[0];
+    private float preamp;
+    private boolean muted;
+    private String outKey = "";
+    private boolean outSpeaker;
+
+    private final Handler main = new Handler (Looper.getMainLooper());
+    private final Runnable recheck = new Runnable() { @Override public void run() { checkOutput(); } };
+
+    private final AudioDeviceCallback devices = new AudioDeviceCallback()
+    {
+        @Override public void onAudioDevicesAdded (AudioDeviceInfo[] d) { outputMoved(); }
+        @Override public void onAudioDevicesRemoved (AudioDeviceInfo[] d) { outputMoved(); }
+    };
+
+    // troca de saída pelo seletor do Android, com os dois aparelhos conectados
+    private final MediaRouter.SimpleCallback routes = new MediaRouter.SimpleCallback()
+    {
+        @Override public void onRouteSelected (MediaRouter r, int type, MediaRouter.RouteInfo i) { outputMoved(); }
+        @Override public void onRouteChanged (MediaRouter r, MediaRouter.RouteInfo i) { outputMoved(); }
+    };
+
+    // O aviso chega um pouco antes de o som mudar de lugar: confere na hora e de novo logo depois.
+    private void outputMoved()
+    {
+        checkOutput();
+        main.removeCallbacks (recheck);
+        main.postDelayed (recheck, 600);
+        main.postDelayed (recheck, 2000);
+    }
+
+    synchronized void checkOutput()
+    {
+        final OutputRoute r = OutputRoute.current (this);
+        if (r.key.isEmpty() || r.key.equals (outKey)) return;
+        outKey = r.key;
+        outSpeaker = r.speaker;
+        refresh();
+    }
 
     private final BroadcastReceiver sessions = new BroadcastReceiver()
     {
@@ -65,6 +118,13 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
         else registerReceiver (sessions, f);
 
         MadCatEq.prefs (this).registerOnSharedPreferenceChangeListener (this);
+        try
+        {
+            ((AudioManager) getSystemService (Context.AUDIO_SERVICE)).registerAudioDeviceCallback (devices, main);
+            ((MediaRouter) getSystemService (Context.MEDIA_ROUTER_SERVICE)).addCallback (MediaRouter.ROUTE_TYPE_LIVE_AUDIO, routes);
+        }
+        catch (Exception ignored) {}
+        checkOutput();
         refresh();
     }
 
@@ -79,6 +139,13 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
     {
         MadCatEq.prefs (this).unregisterOnSharedPreferenceChangeListener (this);
         try { unregisterReceiver (sessions); } catch (Exception ignored) {}
+        main.removeCallbacks (recheck);
+        try
+        {
+            ((AudioManager) getSystemService (Context.AUDIO_SERVICE)).unregisterAudioDeviceCallback (devices);
+            ((MediaRouter) getSystemService (Context.MEDIA_ROUTER_SERVICE)).removeCallback (routes);
+        }
+        catch (Exception ignored) {}
         synchronized (this)
         {
             for (DynamicsProcessing dp : effects.values()) release (dp);
@@ -95,6 +162,7 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
     {
         final SharedPreferences p = MadCatEq.prefs (this);
         if (! p.getBoolean ("on", false)) { stopSelf(); return; }
+        chooseCurve (p);
 
         final boolean global = p.getBoolean ("global", false);
         if (global && ! effects.containsKey (0)) attach (0);
@@ -105,12 +173,39 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
             configure (e.getValue());
     }
 
+    // A curva da saída atual: a da tela, a vinculada a este aparelho ou nenhuma.
+    private void chooseCurve (SharedPreferences p)
+    {
+        final boolean wasMuted = muted;
+        freqs = MadCatEq.parse (p.getString ("freqs", ""));
+        gains = MadCatEq.parse (p.getString ("gains", ""));
+        preamp = p.getFloat ("preamp", 0f);
+        muted = false;
+        try
+        {
+            final JSONArray list = new JSONArray (p.getString ("binds", "[]"));
+            JSONObject mine = null;
+            for (int i = 0; i < list.length(); ++i)
+                if (outKey.equals (list.getJSONObject (i).getString ("k"))) mine = list.getJSONObject (i);
+            if (mine == null) muted = outSpeaker && list.length() > 0;
+            else if (mine.getBoolean ("off")) muted = true;
+            else if (! outKey.equals (p.getString ("liveKey", "")))
+            {
+                final float[] f = MadCatEq.parse (mine.getString ("f")), g = MadCatEq.parse (mine.getString ("g"));
+                final float pre = (float) mine.getDouble ("p");
+                freqs = f; gains = g; preamp = pre;
+            }
+        }
+        catch (Exception e) { android.util.Log.w ("MadCatOTR", "binds", e); }
+        if (muted != wasMuted) goForeground();   // texto da notificação
+    }
+
     private synchronized void attach (int session)
     {
         if (effects.containsKey (session)) return;
         try
         {
-            final int bands = Math.max (1, MadCatEq.parse (MadCatEq.prefs (this).getString ("freqs", "")).length);
+            final int bands = Math.max (1, freqs.length);
             final DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder (
                     DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
                     true, bands, false, 0, false, 0, false).build();
@@ -138,17 +233,14 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
     // EQ do app: uma banda do pré-EQ do DynamicsProcessing para cada faixa de frequência, mais o preamp.
     private void configure (DynamicsProcessing dp)
     {
-        final SharedPreferences p = MadCatEq.prefs (this);
-        final float[] freqs = MadCatEq.parse (p.getString ("freqs", ""));
-        final float[] gains = MadCatEq.parse (p.getString ("gains", ""));
         final int n = Math.min (freqs.length, gains.length);
         try
         {
-            if (n == 0) { dp.setEnabled (false); return; }
+            if (n == 0 || muted) { dp.setEnabled (false); return; }
             final DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq (true, true, n);
             for (int i = 0; i < n; ++i)
                 eq.setBand (i, new DynamicsProcessing.EqBand (true, freqs[i], gains[i]));
-            dp.setInputGainAllChannelsTo (p.getFloat ("preamp", 0f));
+            dp.setInputGainAllChannelsTo (preamp);
             dp.setPreEqAllChannelsTo (eq);
             dp.setEnabled (true);
         }
@@ -175,7 +267,7 @@ public class EqService extends Service implements SharedPreferences.OnSharedPref
         final boolean pt = java.util.Locale.getDefault().getLanguage().equals ("pt");
         final Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder (this, CHANNEL) : new Notification.Builder (this);
         b.setContentTitle ("MadCatOTR")
-         .setContentText (pt ? "EQ ligado" : "EQ on")
+         .setContentText (muted ? (pt ? "Sem EQ nesta saída" : "No EQ on this output") : (pt ? "EQ ligado" : "EQ on"))
          .setSmallIcon (getApplicationInfo().icon)
          .setOngoing (true);
         if (pi != null) b.setContentIntent (pi);

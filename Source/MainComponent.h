@@ -150,6 +150,21 @@ private:
     void onApoButton();
     void onOthersButton();
 
+    // perfil por saída (OutputBinds.h)
+    OutDevice outDev;              // para onde o som está indo
+    bool outApplying = false, outSeen = false;
+    juce::String outPushed;        // última lista mandada ao serviço do Android
+    OutBind* findBind (const juce::String& key);
+    juce::String bindName (const OutBind& b) const;
+    void syncOutput();
+    void applyBind (const OutBind& b);
+    void bindOutput (bool off);
+    void unbindOutput (const juce::String& key);
+    void bindsChanged();
+    void refreshBindPresets();
+    void refreshOutUi();
+    void onOutButton();
+
     // ações
     void savePreset (bool askName);
     void createCustom (const juce::String& name);
@@ -208,7 +223,7 @@ private:
     // cabeçalho
     juce::TextButton themeLight, themeDark, gear;
     // linha de estado
-    juce::TextButton apoBtn, eqOnBtn, othersBtn;
+    juce::TextButton apoBtn, eqOnBtn, othersBtn, outBtn;
     juce::ComboBox rateBox;
     // lateral
     juce::TextButton frBtn, frClear;

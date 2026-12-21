@@ -48,6 +48,7 @@ A aba IR é só do Windows. O resto (presets, FR, targets, Auto EQ, EasyEQ, impo
 Tudo para alterar, compilar e lançar versões está em **[docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md)**. O resumo:
 
 - **Compilar no Windows:** Visual Studio 2022 (com *Desenvolvimento para desktop com C++*) + CMake, depois rode `build.bat`.
+- **Perfil por saída:** vincule um preset a cada fone, DAC ou caixa; ele entra sozinho quando aquela é a saída de áudio, mesmo com o app fechado.
 - **Um código só para os dois:** Windows e Android usam o mesmo código C++/JUCE (EQ, Auto EQ, tela); só muda a ponte de áudio (`ApoBridge` no Windows, `AndroidEq` + `android/java` no Android).
 - **Cada push** no GitHub compila os dois apps, roda os testes e gera o instalador, o `.zip` e o APK (aba *Actions*).
 - **Lançar versão:** Windows e Android são lançados separadamente. Windows: mude a versão no `CMakeLists.txt`; Android: mude `android/VERSION`. Envie para a `main` e sai só a Release daquela plataforma (`v<versão>-win` ou `v<versão>-android`).

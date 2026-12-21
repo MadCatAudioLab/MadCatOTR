@@ -121,7 +121,10 @@ juce::String playSound (const juce::String& path)
 
 bool supported() { return true; }
 
-void apply (bool on, const eq::Preset& p, double extraPreampDb)
+juce::String setBinds (const juce::String& json) { return callString ("setBinds", "(Ljava/lang/String;)Ljava/lang/String;", { json }); }
+juce::String currentOutput() { return callString ("currentOutput", "()Ljava/lang/String;", {}); }
+
+void apply (bool on, const eq::Preset& p, double extraPreampDb, const juce::String& liveKey)
 {
     auto* env = juce::getEnv();
     auto cls = eqClass (env);
@@ -129,9 +132,11 @@ void apply (bool on, const eq::Preset& p, double extraPreampDb)
     std::vector<float> f, g;
     bandsFor (p, f, g);
     auto jf = toJava (env, f), jg = toJava (env, g);
-    static jmethodID m = env->GetStaticMethodID (cls, "apply", "(ZF[F[F)V");
-    env->CallStaticVoidMethod (cls, m, (jboolean) on, (jfloat) (p.preamp + extraPreampDb), jf, jg);
+    static jmethodID m = env->GetStaticMethodID (cls, "apply", "(ZF[F[FLjava/lang/String;)V");
+    auto jk = env->NewStringUTF (liveKey.toRawUTF8());
+    env->CallStaticVoidMethod (cls, m, (jboolean) on, (jfloat) (p.preamp + extraPreampDb), jf, jg, jk);
     clear (env);
+    env->DeleteLocalRef (jk);
     env->DeleteLocalRef (jf);
     env->DeleteLocalRef (jg);
 }
@@ -175,7 +180,9 @@ juce::String copyToUri (const juce::File&, const juce::String&) { return "androi
 juce::String installUpdate (const juce::String&) { return "!android only"; }
 juce::String playSound (const juce::String&) { return "!android only"; }
 bool supported() { return false; }
-void apply (bool, const eq::Preset&, double) {}
+void apply (bool, const eq::Preset&, double, const juce::String&) {}
+juce::String setBinds (const juce::String&) { return {}; }
+juce::String currentOutput() { return {}; }
 Status status() { return {}; }
 void setGlobalMode (bool) {}
 #endif

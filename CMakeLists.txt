@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # Versão do app WINDOWS (a do Android fica em android/VERSION)
-project(MadCatOTR VERSION 0.8.4 LANGUAGES C CXX)
+project(MadCatOTR VERSION 0.9.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,7 +71,8 @@ target_sources(MadCatOTR PRIVATE
     Source/AndroidEq.cpp
     Source/FilePick.cpp
     Source/RoomEngine.cpp
-    Source/PawEgg.cpp)
+    Source/PawEgg.cpp
+    Source/OutputBinds.cpp)
 
 # Mostra no PC a tela do celular (layout estreito, sem as abas IR e Sala), para testar o visual do Android.
 option(MADCAT_PREVIEW_MOBILE "Layout do celular no PC" OFF)
@@ -101,7 +102,7 @@ target_link_libraries(MadCatOTR
         juce::juce_recommended_warning_flags)
 
 if(WIN32)
-    target_link_libraries(MadCatOTR PRIVATE shell32 advapi32)
+    target_link_libraries(MadCatOTR PRIVATE shell32 advapi32 ole32)
     if(MSVC)
         target_link_options(MadCatOTR PRIVATE /MAP:MadCatOTR.map)   # só para achar o lugar de uma falha pelo endereço
     endif()

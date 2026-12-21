@@ -34,10 +34,31 @@ public final class MadCatEq
         catch (Exception e) { return null; }
     }
 
-    public static void apply (boolean on, float preampDb, float[] freqs, float[] gains)
+    // liveKey = saída para a qual a tela foi ajustada: nela vale a curva da tela, mesmo que tenha preset vinculado.
+    public static void apply (boolean on, float preampDb, float[] freqs, float[] gains, String liveKey)
     {
         final Context c = app();
-        if (c != null) apply (c, on, preampDb, freqs, gains);
+        if (c != null) apply (c, on, preampDb, freqs, gains, liveKey);
+    }
+
+    // Curvas por saída (JSON de outputs::toService).
+    public static String setBinds (String json)
+    {
+        final Context c = app();
+        if (c == null) return "!no context";
+        prefs (c).edit().putString ("binds", json).apply();
+        return "";
+    }
+
+    // Saída atual: "chave\nnome\n1 se for o alto-falante"
+    public static String currentOutput()
+    {
+        final Context c = app();
+        if (c == null) return "!no context";
+        final EqService s = EqService.instance;
+        if (s != null) s.checkOutput();
+        final OutputRoute r = OutputRoute.current (c);
+        return r.key + "\n" + r.name + "\n" + (r.speaker ? "1" : "0");
     }
 
     public static void setGlobalMode (boolean global)
@@ -124,7 +145,7 @@ public final class MadCatEq
     static SharedPreferences prefs (Context c) { return c.getSharedPreferences (PREFS, Context.MODE_PRIVATE); }
 
     // freqs = frequência de corte (borda superior) de cada banda; gains = ganho de cada banda (dB).
-    public static void apply (Context ctx, boolean on, float preampDb, float[] freqs, float[] gains)
+    public static void apply (Context ctx, boolean on, float preampDb, float[] freqs, float[] gains, String liveKey)
     {
         final StringBuilder f = new StringBuilder(), g = new StringBuilder();
         for (int i = 0; i < freqs.length && i < gains.length; ++i)
@@ -138,6 +159,7 @@ public final class MadCatEq
             .putFloat ("preamp", preampDb)
             .putString ("freqs", f.toString())
             .putString ("gains", g.toString())
+            .putString ("liveKey", liveKey)
             .apply();
         sync (ctx);
     }

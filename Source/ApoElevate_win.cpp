@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <mmdeviceapi.h>
 #include <string>
 #include <vector>
 #include <cwctype>
@@ -164,6 +165,54 @@ namespace
     }
 }
 
+// Nome como o Windows mostra: "Alto-falantes (Realtek Audio)".
+static std::wstring deviceName (HKEY props)
+{
+    const auto desc = regString (props, L"{a45c254e-df1c-4efd-8020-67d146a850e0},2");    // "Microfone"
+    const auto iface = regString (props, L"{b3f8fa53-0004-438e-9003-51a46e139bfc},6");   // "Realtek Audio"
+    return iface.empty() ? desc : (desc.empty() ? iface : desc + L" (" + iface + L")");
+}
+
+bool madcatDefaultOutput (MadcatOutput& out)
+{
+    const HRESULT init = CoInitializeEx (nullptr, COINIT_APARTMENTTHREADED);
+    std::wstring id;
+    IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED (CoCreateInstance (__uuidof (MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof (IMMDeviceEnumerator), (void**) &en)) && en != nullptr)
+    {
+        IMMDevice* dev = nullptr;
+        if (SUCCEEDED (en->GetDefaultAudioEndpoint (eRender, eMultimedia, &dev)) && dev != nullptr)
+        {
+            LPWSTR s = nullptr;
+            if (SUCCEEDED (dev->GetId (&s)) && s != nullptr) { id = s; CoTaskMemFree (s); }
+            dev->Release();
+        }
+        en->Release();
+    }
+    if (SUCCEEDED (init)) CoUninitialize();
+
+    const auto brace = id.rfind (L'{');   // "{0.0.0.00000000}.{guid}"
+    if (brace == std::wstring::npos) return false;
+    out.guid = id.substr (brace);
+    out.name.clear();
+    out.apo = childApoHas (out.guid);
+
+    HKEY dev = nullptr;
+    if (RegOpenKeyExW (HKEY_LOCAL_MACHINE, (L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render\\" + out.guid).c_str(),
+                       0, KEY_READ | KEY_WOW64_64KEY, &dev) == ERROR_SUCCESS)
+    {
+        HKEY props = nullptr;
+        if (RegOpenKeyExW (dev, L"Properties", 0, KEY_READ | KEY_WOW64_64KEY, &props) == ERROR_SUCCESS)
+        {
+            out.name = deviceName (props);
+            RegCloseKey (props);
+        }
+        out.apo = out.apo || fxHasEqualizerApo (dev);
+        RegCloseKey (dev);
+    }
+    return true;
+}
+
 std::vector<MadcatMic> madcatListMics()
 {
     std::vector<MadcatMic> out;
@@ -188,9 +237,7 @@ std::vector<MadcatMic> madcatListMics()
             HKEY props = nullptr;
             if (RegOpenKeyExW (dev, L"Properties", 0, KEY_READ | KEY_WOW64_64KEY, &props) == ERROR_SUCCESS)
             {
-                const auto desc = regString (props, L"{a45c254e-df1c-4efd-8020-67d146a850e0},2");    // "Microfone"
-                const auto iface = regString (props, L"{b3f8fa53-0004-438e-9003-51a46e139bfc},6");   // "Realtek Audio"
-                m.name = iface.empty() ? desc : (desc.empty() ? iface : desc + L" (" + iface + L")");
+                m.name = deviceName (props);
                 // PKEY_AudioEngine_DeviceFormat: WAVEFORMATEX, com um cabeçalho de 8 ou 12 bytes antes
                 BYTE fmt[128];
                 DWORD fsz = sizeof (fmt), type = 0;

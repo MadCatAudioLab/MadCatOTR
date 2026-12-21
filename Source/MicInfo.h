@@ -28,3 +28,11 @@ inline unsigned madcatRateFromFormat (const unsigned char* d, unsigned long size
 }
 
 std::vector<MadcatMic> madcatListMics();
+
+// Saída de áudio padrão do Windows (perfil por saída). false = nenhuma.
+struct MadcatOutput
+{
+    std::wstring guid, name;
+    bool apo = false;      // Equalizer APO instalado nesta saída
+};
+bool madcatDefaultOutput (MadcatOutput& out);

@@ -32,6 +32,7 @@ O MadCatOTR **não processa áudio**. Ele monta o texto de configuração do Equ
 | `Source/ApoElevate_win.cpp` | Pede UAC uma vez para liberar a pasta do APO (só se o instalador não tiver liberado). |
 | `Source/IrStore.*` | IRs: guarda os `.wav`, converte para a taxa do dispositivo e gera as linhas `Convolution:`. |
 | `Source/RoomSim.*` | Simulação de monitores (aba Sala): carrega as salas embutidas, mistura som direto e sala, nivela o volume, calcula a folga anti-clipping, grava 4 `.wav` mono e as linhas `Copy`/`Convolution`. |
+| `Source/OutputBinds.*` | Perfil por saída: saída atual, texto do APO por dispositivo (`If: tolower(deviceGuid) == …`) e as curvas para o `EqService`. A lógica da tela (vincular, trocar, guardar o não salvo) fica no fim do `MainComponent.cpp`. `state.outKey` = saída para a qual a tela foi ajustada. Teste no Linux: `MADCATOTR_SIM_OUT=arquivo` com chave, nome, alto-falante (0/1) e APO (0/1), um por linha. |
 | `Source/Updater.*` | Verificação de atualização pelas Releases do GitHub (baixa e roda o instalador). |
 | `Source/PhoneImage.*` | Imagem do fone (análise, janela de enquadramento, JPEG em base64). |
 | `Source/PresetStore.*` | Estado salvo em `%APPDATA%\MadCatOTR\state.json` (presets, FR, opções). |

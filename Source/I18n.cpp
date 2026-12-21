@@ -443,6 +443,21 @@ namespace
         { "até ", "up to " },
         { "sem limite de bandas, ", "no band limit, " },
         { "Exemplo do Equalizer APO desativado: ele mudava o seu EQ.", "Equalizer APO example turned off: it was changing your EQ." },
+        { "Alto-falante", "Phone speaker" },
+        { "Fone com fio", "Wired headphones" },
+        { "Saída de áudio", "Audio output" },
+        { "Saída: ", "Output: " },
+        { "sem EQ", "no EQ" },
+        { ". O ajuste que não estava salvo ficou guardado no botão da saída.", ". The unsaved tuning was kept in the output button." },
+        { "Perfil por saída: o preset vinculado a este fone, DAC ou caixa entra sozinho quando ele é a saída de áudio.", "Per-output profile: the preset linked to these headphones, DAC or speakers turns on by itself when they are the audio output." },
+        { "O Equalizer APO não está nesta saída: abrir o Device Selector", "Equalizer APO is not on this output: open the Device Selector" },
+        { "Salvar o ajuste da tela e usar nesta saída", "Save the tuning on screen and use it on this output" },
+        { "Usar nesta saída: ", "Use on this output: " },
+        { "Sem EQ nesta saída", "No EQ on this output" },
+        { "Desvincular esta saída", "Unlink this output" },
+        { "Voltar ao ajuste não salvo: ", "Go back to the unsaved tuning: " },
+        { "Desvincular", "Unlink" },
+        { "Outras saídas vinculadas", "Other linked outputs" },
         { "Idioma: English", "Language: Português" }
         };
         return d;
